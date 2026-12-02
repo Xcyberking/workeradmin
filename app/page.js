@@ -302,7 +302,7 @@ export default function Home() {
     </main>
 
     {isConnected && <nav className="bottom-nav" aria-label="Main navigation">
-      {NAV_ITEMS.map(item => <button key={item.id} className={activeTab === item.id ? 'nav-item active' : 'nav-item'} onClick={() => { setActiveTab(item.id); if (item.id === 'test') setTestResult(null); if (item.id !== 'create' && editingWorker) setEditingWorker(null); }}><Icon n={item.icon} size={19} /><span>{item.label}</span>{item.id === 'all' && <small>{workers.length}</small>}</button>)}
+      {NAV_ITEMS.map(item => <button key={item.id} className={`nav-item nav-${item.id}${activeTab === item.id ? ' active' : ''}`} onClick={() => { setActiveTab(item.id); if (item.id === 'test') setTestResult(null); if (editingWorker) setEditingWorker(null); }}><Icon n={item.icon} size={19} /><span>{item.label}</span>{item.id === 'all' && <small>{workers.length}</small>}</button>)}
     </nav>}
 
     <footer className="app-footer"><span className="footer-brand">APIs Cloner</span><span>Designed &amp; managed by <b>Anand Singh</b></span><span className="footer-status"><i />Professional API Studio</span></footer>
