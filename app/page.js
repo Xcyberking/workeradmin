@@ -37,11 +37,12 @@ function BrandMark({ big = false }) {
 }
 
 const NAV_ITEMS = [
-  { id: 'all', label: 'All', icon: 'grid' },
+  { id: 'all', label: 'Home', icon: 'grid' },
   { id: 'api', label: 'APIs', icon: 'globe' },
   { id: 'tools', label: 'Tools', icon: 'tool' },
   { id: 'other', label: 'Other', icon: 'list' },
-  { id: 'test', label: 'API Test', icon: 'flask' },
+  { id: 'create', label: 'Create', icon: 'plus' },
+  { id: 'test', label: 'Test', icon: 'flask' },
 ];
 
 export default function Home() {
@@ -260,42 +261,48 @@ export default function Home() {
           {!testResult.error && <button className="btn sm copy-response" onClick={() => navigator.clipboard?.writeText(testResult.body || '')}><Icon n="copy" size={14} />Copy Response</button>}
         </div>}
         <p className="tester-note">Note: Browser से external API test करने के लिए उस API पर CORS enabled होना चाहिए। Response preview 50 KB तक दिखेगा।</p>
-      </section> : <>
+      </section> : activeTab === 'create' ? <>
         <section className="card">
-          <h3><span className="ico"><Icon n="globe" size={16} /></span>Subdomain Manager</h3>
-          <p className="muted">Current domain: <b>{subdomain ? `*. ${subdomain}.workers.dev`.replace('*. ', '*.') : 'Not configured'}</b></p>
-          <div className="row"><input className="input" aria-label="New subdomain" placeholder="New Subdomain" value={newSubdomain} onChange={e => setNewSubdomain(e.target.value)} autoCapitalize="off" /><button className="btn" onClick={async () => { const r = await updateSubdomain(token, accountId, newSubdomain); if (r.success) { setStatus({ type: 'success', msg: 'Subdomain updated' }); await loadData(); setNewSubdomain(''); } else setStatus({ type: 'error', msg: r.message }); }}>Save</button></div>
-        </section>
-
+                  <h3><span className="ico"><Icon n="plus" size={16} /></span>Create New Worker</h3>
+                  <div className="create-grid">
+                    <div><label className="field-label" htmlFor="worker-name">Worker Name</label><input id="worker-name" className="input" placeholder="my-api-worker" value={newWorkerName} onChange={e => setNewWorkerName(e.target.value.toLowerCase())} autoCapitalize="off" spellCheck={false} /></div>
+                    <div><label className="field-label" htmlFor="worker-category">Category</label><select id="worker-category" className="input" value={newCategory} onChange={e => setNewCategory(e.target.value)}><option value="api">API</option><option value="tools">Tools</option><option value="other">Other</option></select></div>
+                  </div>
+                  <button className="btn block" onClick={handleCreateWorker}><Icon n="plus" size={16} />Create Worker</button>
+                </section>
         <section className="card">
-          <h3><span className="ico"><Icon n="plus" size={16} /></span>Create New Worker</h3>
-          <div className="create-grid">
-            <div><label className="field-label" htmlFor="worker-name">Worker Name</label><input id="worker-name" className="input" placeholder="my-api-worker" value={newWorkerName} onChange={e => setNewWorkerName(e.target.value.toLowerCase())} autoCapitalize="off" spellCheck={false} /></div>
-            <div><label className="field-label" htmlFor="worker-category">Category</label><select id="worker-category" className="input" value={newCategory} onChange={e => setNewCategory(e.target.value)}><option value="api">API</option><option value="tools">Tools</option><option value="other">Other</option></select></div>
-          </div>
-          <button className="btn block" onClick={handleCreateWorker}><Icon n="plus" size={16} />Create Worker</button>
-        </section>
-
+                  <h3><span className="ico"><Icon n="globe" size={16} /></span>Subdomain Manager</h3>
+                  <p className="muted">Current domain: <b>{subdomain ? `*. ${subdomain}.workers.dev`.replace('*. ', '*.') : 'Not configured'}</b></p>
+                  <div className="row"><input className="input" aria-label="New subdomain" placeholder="New Subdomain" value={newSubdomain} onChange={e => setNewSubdomain(e.target.value)} autoCapitalize="off" /><button className="btn" onClick={async () => { const r = await updateSubdomain(token, accountId, newSubdomain); if (r.success) { setStatus({ type: 'success', msg: 'Subdomain updated' }); await loadData(); setNewSubdomain(''); } else setStatus({ type: 'error', msg: r.message }); }}>Save</button></div>
+                </section>
+      </> : <>
+        {activeTab === 'all' && <>
+          <section className="card">
+                    <h3><span className="ico"><Icon n="globe" size={16} /></span>Subdomain Manager</h3>
+                    <p className="muted">Current domain: <b>{subdomain ? `*. ${subdomain}.workers.dev`.replace('*. ', '*.') : 'Not configured'}</b></p>
+                    <div className="row"><input className="input" aria-label="New subdomain" placeholder="New Subdomain" value={newSubdomain} onChange={e => setNewSubdomain(e.target.value)} autoCapitalize="off" /><button className="btn" onClick={async () => { const r = await updateSubdomain(token, accountId, newSubdomain); if (r.success) { setStatus({ type: 'success', msg: 'Subdomain updated' }); await loadData(); setNewSubdomain(''); } else setStatus({ type: 'error', msg: r.message }); }}>Save</button></div>
+                  </section>
+        </>}
         <section className="card">
-          <div className="workers-title"><h3><span className="ico"><Icon n="list" size={16} /></span>Workers &amp; APIs</h3><span className="count">{filteredWorkers.length} / {workers.length}</span></div>
-          <div className="search-wrap"><Icon n="search" size={18} /><input aria-label="Search workers and API URLs" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by worker name or URL..." /><button aria-label="Clear search" onClick={() => setSearch('')}><Icon n="x" size={15} /></button></div>
-          <div className="filter-summary">{activeTab === 'all' ? 'All categories' : `${activeTab === 'api' ? 'APIs' : activeTab === 'tools' ? 'Tools' : 'Other'} category`} · {filteredWorkers.length} results</div>
-          {filteredWorkers.length === 0 ? <div className="empty">{workers.length ? 'इस category में कोई match नहीं मिला। Search बदलकर देखें।' : 'अभी कोई Worker नहीं है। ऊपर से पहला Worker बनाएं।'}</div> : filteredWorkers.map(worker => <article key={worker.id} className="worker">
-            <div className="worker-top"><div className="name"><Icon n="zap" size={16} />{worker.id}</div><select aria-label={`${worker.id} category`} className="category-chip" value={categories[worker.id] || 'other'} onChange={e => setWorkerCategory(worker.id, e.target.value)}><option value="api">API</option><option value="tools">Tools</option><option value="other">Other</option></select></div>
-            <a href={workerUrl(worker.id)} target="_blank" rel="noreferrer"><Icon n="link" size={13} />{workerUrl(worker.id) || 'Set workers.dev subdomain to show URL'}</a>
-            <div className="actions">
-              <button onClick={() => openTester(worker.id)} className="btn sm test-worker"><Icon n="flask" size={14} />Test</button>
-              <button onClick={() => handleEdit(worker.id)} className="btn sm"><Icon n="edit" size={14} />Edit</button>
-              <button onClick={() => handleDownload(worker.id)} className="btn sm blue"><Icon n="download" size={14} />Save</button>
-              <button onClick={() => handleDelete(worker.id)} className="btn sm red"><Icon n="trash" size={14} />Delete</button>
-            </div>
-          </article>)}
-        </section>
+                  <div className="workers-title"><h3><span className="ico"><Icon n="list" size={16} /></span>Workers &amp; APIs</h3><span className="count">{filteredWorkers.length} / {workers.length}</span></div>
+                  <div className="search-wrap"><Icon n="search" size={18} /><input aria-label="Search workers and API URLs" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by worker name or URL..." /><button aria-label="Clear search" onClick={() => setSearch('')}><Icon n="x" size={15} /></button></div>
+                  <div className="filter-summary">{activeTab === 'all' ? 'All categories' : `${activeTab === 'api' ? 'APIs' : activeTab === 'tools' ? 'Tools' : 'Other'} category`} · {filteredWorkers.length} results</div>
+                  {filteredWorkers.length === 0 ? <div className="empty">{workers.length ? 'इस category में कोई match नहीं मिला। Search बदलकर देखें।' : 'अभी कोई Worker नहीं है। ऊपर से पहला Worker बनाएं।'}</div> : filteredWorkers.map(worker => <article key={worker.id} className="worker">
+                    <div className="worker-top"><div className="name"><Icon n="zap" size={16} />{worker.id}</div><select aria-label={`${worker.id} category`} className="category-chip" value={categories[worker.id] || 'other'} onChange={e => setWorkerCategory(worker.id, e.target.value)}><option value="api">API</option><option value="tools">Tools</option><option value="other">Other</option></select></div>
+                    <a href={workerUrl(worker.id)} target="_blank" rel="noreferrer"><Icon n="link" size={13} />{workerUrl(worker.id) || 'Set workers.dev subdomain to show URL'}</a>
+                    <div className="actions">
+                      <button onClick={() => openTester(worker.id)} className="btn sm test-worker"><Icon n="flask" size={14} />Test</button>
+                      <button onClick={() => handleEdit(worker.id)} className="btn sm"><Icon n="edit" size={14} />Edit</button>
+                      <button onClick={() => handleDownload(worker.id)} className="btn sm blue"><Icon n="download" size={14} />Save</button>
+                      <button onClick={() => handleDelete(worker.id)} className="btn sm red"><Icon n="trash" size={14} />Delete</button>
+                    </div>
+                  </article>)}
+                </section>
       </>}
     </main>
 
-    {isConnected && !editingWorker && <nav className="bottom-nav" aria-label="Main navigation">
-      {NAV_ITEMS.map(item => <button key={item.id} className={activeTab === item.id ? 'nav-item active' : 'nav-item'} onClick={() => { setActiveTab(item.id); if (item.id === 'test') setTestResult(null); }}><Icon n={item.icon} size={19} /><span>{item.label}</span>{item.id === 'all' && <small>{workers.length}</small>}</button>)}
+    {isConnected && <nav className="bottom-nav" aria-label="Main navigation">
+      {NAV_ITEMS.map(item => <button key={item.id} className={activeTab === item.id ? 'nav-item active' : 'nav-item'} onClick={() => { setActiveTab(item.id); if (item.id === 'test') setTestResult(null); if (item.id !== 'create' && editingWorker) setEditingWorker(null); }}><Icon n={item.icon} size={19} /><span>{item.label}</span>{item.id === 'all' && <small>{workers.length}</small>}</button>)}
     </nav>}
 
     <footer className="app-footer"><span className="footer-brand">APIs Cloner</span><span>Designed &amp; managed by <b>Anand Singh</b></span><span className="footer-status"><i />Professional API Studio</span></footer>
