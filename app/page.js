@@ -3,7 +3,9 @@
 import { useState, useEffect } from 'react';
 import {
   verifyToken, getWorkers, createWorker, getWorkerCode,
-  deployWorker, deleteWorker, getSubdomain, updateSubdomain, testApi
+  deployWorker, deleteWorker, getSubdomain, updateSubdomain, testApi,
+  getZones, getDnsRecords, createDnsRecord, deleteDnsRecord,
+  getKVNamespaces, getD1Databases, getR2Buckets
 } from './actions';
 
 const PATHS = {
@@ -28,6 +30,8 @@ const PATHS = {
   send: <><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></>,
   refresh: <><polyline points="23 4 23 10 17 10" /><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10" /></>,
   back: <><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></>,
+  menu: <><path d="M4 6h16M4 12h16M4 18h16" /></>,
+  cloud: <><path d="M20 16.2A4.5 4.5 0 0 0 18 7.5a6 6 0 0 0-11.6 1.7A4 4 0 0 0 7 17h12" /></>,
 };
 
 function Icon({ n, size = 18 }) {
@@ -56,6 +60,7 @@ const NAV_ITEMS = [
   { id: 'other', label: 'Other', icon: 'list' },
   { id: 'create', label: 'Create', icon: 'plus' },
   { id: 'test', label: 'Test', icon: 'flask' },
+  { id: 'cloud', label: 'Cloudflare', icon: 'cloud' },
 ];
 
 const DEFAULT_BASE = 'https://postalcodeapi.cyberkingapi.workers.dev/';
@@ -83,6 +88,18 @@ export default function Home() {
   const [code, setCode] = useState('');
   const [theme, setTheme] = useState('royal');
   const [themeOpen, setThemeOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [zones, setZones] = useState([]);
+  const [selectedZone, setSelectedZone] = useState('');
+  const [dnsRecords, setDnsRecords] = useState([]);
+  const [kvNamespaces, setKvNamespaces] = useState([]);
+  const [d1Databases, setD1Databases] = useState([]);
+  const [r2Buckets, setR2Buckets] = useState([]);
+  const [dnsType, setDnsType] = useState('A');
+  const [dnsName, setDnsName] = useState('@');
+  const [dnsContent, setDnsContent] = useState('');
+  const [dnsProxied, setDnsProxied] = useState(true);
+  const [cloudLoading, setCloudLoading] = useState(false);
 
   // API tester
   const [testBase, setTestBase] = useState(DEFAULT_BASE);
@@ -173,6 +190,62 @@ export default function Home() {
       if (domain.success) setSubdomain(domain.data);
       setStatus({ type: '', msg: '' });
     } else setStatus({ type: 'error', msg: result.message });
+  };
+
+  const loadCloudResources = async (tk = token, acc = accountId) => {
+    setCloudLoading(true);
+    const [z, kv, d1, r2] = await Promise.all([
+      getZones(tk), getKVNamespaces(tk, acc), getD1Databases(tk, acc), getR2Buckets(tk, acc)
+    ]);
+    if (z.success) {
+      setZones(z.data);
+      if (!selectedZone && z.data.length) setSelectedZone(z.data[0].id);
+    }
+    if (kv.success) setKvNamespaces(kv.data);
+    if (d1.success) setD1Databases(d1.data);
+    if (r2.success) setR2Buckets(r2.data);
+    const errors = [z, kv, d1, r2].filter(x => !x.success);
+    if (errors.length) setStatus({ type: 'error', msg: errors[0].message || 'कुछ Cloudflare resources load नहीं हुए' });
+    setCloudLoading(false);
+  };
+
+  useEffect(() => {
+    if (isConnected && activeTab === 'cloud') loadCloudResources();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isConnected, activeTab]);
+
+  useEffect(() => {
+    if (!isConnected || !selectedZone || activeTab !== 'cloud') return;
+    getDnsRecords(token, selectedZone).then(r => {
+      if (r.success) setDnsRecords(r.data);
+      else setStatus({ type: 'error', msg: r.message });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedZone, isConnected, activeTab]);
+
+  const handleCreateDns = async () => {
+    if (!selectedZone || !dnsName.trim() || !dnsContent.trim()) {
+      return setStatus({ type: 'error', msg: 'DNS name और content भरें' });
+    }
+    const r = await createDnsRecord(token, selectedZone, {
+      type: dnsType, name: dnsName.trim(), content: dnsContent.trim(),
+      ttl: 1, proxied: dnsType === 'A' || dnsType === 'AAAA' || dnsType === 'CNAME' ? dnsProxied : false
+    });
+    if (r.success) {
+      setDnsContent('');
+      setStatus({ type: 'success', msg: 'DNS record create हो गया' });
+      const refreshed = await getDnsRecords(token, selectedZone);
+      if (refreshed.success) setDnsRecords(refreshed.data);
+    } else setStatus({ type: 'error', msg: r.message });
+  };
+
+  const handleDeleteDns = async (record) => {
+    if (!confirm(`${record.type} ${record.name} record delete करें?`)) return;
+    const r = await deleteDnsRecord(token, selectedZone, record.id);
+    if (r.success) {
+      setDnsRecords(items => items.filter(item => item.id !== record.id));
+      setStatus({ type: 'success', msg: 'DNS record delete हो गया' });
+    } else setStatus({ type: 'error', msg: r.message });
   };
 
   const setWorkerCategory = (name, category) => {
@@ -321,6 +394,59 @@ export default function Home() {
     </div>
   </section>;
 
+  const cloudView = <>
+    <section className="card cloud-overview">
+      <div className="section-heading">
+        <span className="ico"><Icon n="cloud" size={18} /></span>
+        <div><h2>Cloudflare Control Center</h2><p>Connected account के zones और storage resources</p></div>
+        <button className="btn sm" onClick={() => loadCloudResources()} disabled={cloudLoading}><Icon n="refresh" size={14} />{cloudLoading ? 'Loading' : 'Refresh'}</button>
+      </div>
+      <div className="resource-grid">
+        <div className="resource-stat"><b>{zones.length}</b><span>Zones</span></div>
+        <div className="resource-stat"><b>{kvNamespaces.length}</b><span>KV Namespaces</span></div>
+        <div className="resource-stat"><b>{d1Databases.length}</b><span>D1 Databases</span></div>
+        <div className="resource-stat"><b>{r2Buckets.length}</b><span>R2 Buckets</span></div>
+      </div>
+    </section>
+    <section className="card">
+      <div className="workers-title"><h3><span className="ico"><Icon n="globe" size={16} /></span>Zones &amp; DNS Manager</h3><span className="count">{zones.length} zones</span></div>
+      {zones.length === 0 ? <div className="empty">Zones नहीं मिलीं। Token में Zone:Read और DNS permissions check करें।</div> : <>
+        <label className="field-label" htmlFor="zone-select">Select Zone</label>
+        <select id="zone-select" className="input" value={selectedZone} onChange={e => setSelectedZone(e.target.value)}>
+          {zones.map(zone => <option key={zone.id} value={zone.id}>{zone.name} · {zone.status}</option>)}
+        </select>
+        <div className="dns-create">
+          <h4>Add DNS Record</h4>
+          <div className="dns-form-grid">
+            <div><label className="field-label" htmlFor="dns-type">Type</label><select id="dns-type" className="input" value={dnsType} onChange={e => setDnsType(e.target.value)}>{['A','AAAA','CNAME','TXT','MX','NS','SRV','CAA'].map(t => <option key={t}>{t}</option>)}</select></div>
+            <div><label className="field-label" htmlFor="dns-name">Name</label><input id="dns-name" className="input" value={dnsName} onChange={e => setDnsName(e.target.value)} placeholder="@ or api.example.com" /></div>
+          </div>
+          <label className="field-label" htmlFor="dns-content">Content / Target</label>
+          <input id="dns-content" className="input" value={dnsContent} onChange={e => setDnsContent(e.target.value)} placeholder="IP address, hostname or TXT value" />
+          {['A','AAAA','CNAME'].includes(dnsType) && <label className="dns-proxy"><input type="checkbox" checked={dnsProxied} onChange={e => setDnsProxied(e.target.checked)} /> Proxy through Cloudflare</label>}
+          <button className="btn block" onClick={handleCreateDns}><Icon n="plus" size={15} />Create DNS Record</button>
+        </div>
+        <div className="dns-list-head"><b>DNS Records</b><span>{dnsRecords.length} records</span></div>
+        {dnsRecords.length === 0 ? <div className="empty">Is zone mein DNS records nahi mile.</div> : dnsRecords.map(record => <div className="dns-record" key={record.id}>
+          <div><b>{record.name}</b><small>{record.type} · {record.content}</small></div>
+          <button className="btn sm red" onClick={() => handleDeleteDns(record)} aria-label={`Delete ${record.name}`}><Icon n="trash" size={14} />Delete</button>
+        </div>)}
+      </>}
+    </section>
+    <section className="card">
+      <h3><span className="ico"><Icon n="grid" size={16} /></span>Storage Resources</h3>
+      <div className="resource-list">
+        <div><b>Workers KV</b><span>{kvNamespaces.length} namespaces</span></div>
+        {kvNamespaces.map(x => <div className="resource-row" key={x.id}><b>{x.title || x.id}</b><small>{x.id}</small></div>)}
+        <div><b>D1 Databases</b><span>{d1Databases.length} databases</span></div>
+        {d1Databases.map(x => <div className="resource-row" key={x.uuid}><b>{x.name}</b><small>{x.uuid}</small></div>)}
+        <div><b>R2 Buckets</b><span>{r2Buckets.length} buckets</span></div>
+        {r2Buckets.map(x => <div className="resource-row" key={x.name}><b>{x.name}</b><small>{x.creation_date || 'R2 bucket'}</small></div>)}
+      </div>
+      <p className="tester-note">Is panel mein abhi resource listing aur DNS record management available hai. KV, D1 aur R2 ke create/edit/delete controls next modules mein add kiye ja sakte hain.</p>
+    </section>
+  </>;
+
   const testerView = <section className="card tester-card">
     <div className="section-heading">
       <span className="ico"><Icon n="flask" size={17} /></span>
@@ -390,14 +516,25 @@ export default function Home() {
     {status.msg && <div className={`toast ${status.type}`} onClick={() => setStatus({ type: '', msg: '' })} role="status">{status.msg}</div>}
 
     <header className="header">
-      <div className="brand"><BrandMark /><div><h1>APIs Cloner</h1><small>Premium API &amp; Workers Studio</small></div></div>
+      <div className="brand"><BrandMark /><div><h1>APIs Cloner</h1><small>Cloudflare Management Studio</small></div></div>
       <div className="header-right">
-        <span className="owner-badge"><span className="owner-dot" />Owner <b>Anand Singh</b></span>
-        <button className="btn theme-btn" onClick={() => setThemeOpen(true)} aria-label="Change theme"><Icon n="palette" size={16} /><span>Theme</span></button>
-        {isConnected && <button onClick={disconnect} className="btn logout"><Icon n="logout" size={15} />Disconnect</button>}
-        {!isConnected && guest && <button onClick={() => setGuest(false)} className="btn logout"><Icon n="back" size={15} />Login</button>}
+        <span className="owner-badge"><span className="owner-dot" />{isConnected ? 'Connected' : 'Owner'} <b>Anand Singh</b></span>
+        <button className={`menu-toggle${menuOpen ? ' open' : ''}`} onClick={() => setMenuOpen(v => !v)} aria-label={menuOpen ? 'Close menu' : 'Open menu'} aria-expanded={menuOpen}><Icon n={menuOpen ? 'x' : 'menu'} size={22} /></button>
       </div>
     </header>
+    {menuOpen && <div className="menu-backdrop" onClick={() => setMenuOpen(false)}>
+      <aside className="menu-drawer" onClick={e => e.stopPropagation()}>
+        <div className="menu-drawer-head"><div><b>Control Menu</b><small>{isConnected ? 'Cloudflare account connected' : 'Guest mode'}</small></div><button className="menu-close" onClick={() => setMenuOpen(false)} aria-label="Close menu"><Icon n="x" /></button></div>
+        <div className="menu-links">
+          {NAV_ITEMS.map(item => <button key={item.id} className={`menu-link${activeTab === item.id ? ' active' : ''}`} onClick={() => { setActiveTab(item.id); setMenuOpen(false); if (item.id === 'test') setTestResult(null); if (editingWorker) setEditingWorker(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><Icon n={item.icon} size={18} /><span>{item.label}</span>{item.id === 'all' && <small>{workers.length}</small>}</button>)}
+        </div>
+        <div className="menu-actions">
+          <button className="btn sm block" onClick={() => { setThemeOpen(true); setMenuOpen(false); }}><Icon n="palette" size={15} />Change Theme</button>
+          {isConnected && <button onClick={() => { disconnect(); setMenuOpen(false); }} className="btn logout block"><Icon n="logout" size={15} />Disconnect Cloudflare</button>}
+          {!isConnected && guest && <button onClick={() => { setGuest(false); setMenuOpen(false); }} className="btn logout block"><Icon n="back" size={15} />Login</button>}
+        </div>
+      </aside>
+    </div>}
 
     <main className="stage">
       {showLogin ? <section className="card login-card">
@@ -424,6 +561,7 @@ export default function Home() {
         <textarea className="code" value={code} onChange={e => setCode(e.target.value)} spellCheck={false} autoCapitalize="off" autoCorrect="off" wrap="off" />
         <button onClick={handleDeploy} className="btn block"><Icon n="zap" size={16} />Save &amp; Deploy</button>
       </section>
+      : activeTab === 'cloud' ? cloudView
       : activeTab === 'test' ? testerView
       : activeTab === 'create' ? <>
         <section className="card">
@@ -457,10 +595,6 @@ export default function Home() {
         </section>
       </>}
     </main>
-
-    {isConnected && <nav className="bottom-nav" aria-label="Main navigation">
-      {NAV_ITEMS.map(item => <button key={item.id} className={`nav-item nav-${item.id}${activeTab === item.id ? ' active' : ''}`} onClick={() => { setActiveTab(item.id); if (item.id === 'test') setTestResult(null); if (editingWorker) setEditingWorker(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><Icon n={item.icon} size={19} /><span>{item.label}</span>{item.id === 'all' && <small>{workers.length}</small>}</button>)}
-    </nav>}
 
     <footer className="app-footer"><span className="footer-brand">APIs Cloner</span><span>Designed &amp; managed by <b>Anand Singh</b></span><span className="footer-status"><i />Premium API Studio</span></footer>
 

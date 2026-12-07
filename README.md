@@ -20,3 +20,12 @@ npm run dev
 ```
 
 Owner: Anand Singh
+
+
+## Cloudflare Control Center
+- Hamburger navigation keeps the main controls in a compact corner drawer on mobile.
+- Cloudflare resource overview for Zones, Workers KV namespaces, D1 databases and R2 buckets.
+- DNS manager: list records, create supported DNS record types and delete selected records.
+- Existing Worker create/edit/deploy/download/delete, categories, subdomain manager, themes and API tester are retained.
+
+Connect with a Cloudflare API token scoped to the account and zones you intend to manage. Do not put tokens in source code or commit them to GitHub. Grant only the permissions required by the modules you use.
