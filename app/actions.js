@@ -232,3 +232,73 @@ export async function getR2Buckets(token, accountId) {
     return { success: true, data: data.result?.buckets || [] };
   } catch (err) { return { success: false, message: err.message }; }
 }
+
+
+/* ---------------- Expanded Cloudflare modules ---------------- */
+export async function getCloudflareAccounts(token) {
+  try {
+    const data = await cfFetch(token, '/accounts?per_page=50');
+    return { success: true, data: data.result || [] };
+  } catch (err) { return { success: false, message: err.message }; }
+}
+
+export async function getWorkerSchedules(token, accountId, scriptName) {
+  try {
+    const data = await cfFetch(token, `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(scriptName)}/schedules`);
+    return { success: true, data: data.result?.schedules || [] };
+  } catch (err) { return { success: false, message: err.message }; }
+}
+
+export async function updateWorkerSchedules(token, accountId, scriptName, schedules) {
+  try {
+    const data = await cfFetch(token, `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(scriptName)}/schedules`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ schedules })
+    });
+    return { success: true, data: data.result?.schedules || [] };
+  } catch (err) { return { success: false, message: err.message }; }
+}
+
+export async function getPagesProjects(token, accountId) {
+  try {
+    const data = await cfFetch(token, `/accounts/${encodeURIComponent(accountId)}/pages/projects?per_page=50`);
+    return { success: true, data: data.result || [] };
+  } catch (err) { return { success: false, message: err.message }; }
+}
+
+export async function getQueues(token, accountId) {
+  try {
+    const data = await cfFetch(token, `/accounts/${encodeURIComponent(accountId)}/queues`);
+    return { success: true, data: data.result || [] };
+  } catch (err) { return { success: false, message: err.message }; }
+}
+
+export async function getWorkflows(token, accountId) {
+  try {
+    const data = await cfFetch(token, `/accounts/${encodeURIComponent(accountId)}/workflows`);
+    return { success: true, data: data.result || [] };
+  } catch (err) { return { success: false, message: err.message }; }
+}
+
+export async function getWorkerRoutes(token, zoneId) {
+  try {
+    const data = await cfFetch(token, `/zones/${encodeURIComponent(zoneId)}/workers/routes`);
+    return { success: true, data: data.result || [] };
+  } catch (err) { return { success: false, message: err.message }; }
+}
+
+export async function createWorkerRoute(token, zoneId, pattern, script) {
+  try {
+    const data = await cfFetch(token, `/zones/${encodeURIComponent(zoneId)}/workers/routes`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pattern, script: script || undefined })
+    });
+    return { success: true, data: data.result };
+  } catch (err) { return { success: false, message: err.message }; }
+}
+
+export async function deleteWorkerRoute(token, zoneId, routeId) {
+  try {
+    await cfFetch(token, `/zones/${encodeURIComponent(zoneId)}/workers/routes/${encodeURIComponent(routeId)}`, { method: 'DELETE' });
+    return { success: true };
+  } catch (err) { return { success: false, message: err.message }; }
+}
