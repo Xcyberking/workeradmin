@@ -29,3 +29,16 @@ Owner: Anand Singh
 - Existing Worker create/edit/deploy/download/delete, categories, subdomain manager, themes and API tester are retained.
 
 Connect with a Cloudflare API token scoped to the account and zones you intend to manage. Do not put tokens in source code or commit them to GitHub. Grant only the permissions required by the modules you use.
+
+
+## Expanded Cloudflare management
+The Cloudflare panel includes the existing Workers manager and DNS/storage overview, plus:
+- Worker Cron Trigger schedule read/update
+- Worker Routes list/create/delete
+- Cloudflare Pages project inventory
+- Queues inventory
+- Workflows inventory
+
+These are not full implementations of every Cloudflare product. Pages deployment management, queue message/consumer operations, workflow lifecycle controls, KV key CRUD, D1 SQL console, R2 object operations, WAF/SSL/cache/security controls, analytics and account-wide multi-account switching require their own API-backed screens and permission checks. Availability depends on the account plan and token scopes. R2 object data operations generally require S3-compatible credentials rather than only a standard Cloudflare API token.
+
+Security note: the current app stores the API token in browser localStorage and passes it to Server Actions. Do not use a broad account-wide token with this deployment until authentication and server-side secret/session handling are implemented. Prefer a narrowly scoped token for testing.
