@@ -3,11 +3,7 @@
 import { useState, useEffect } from 'react';
 import {
   verifyToken, getWorkers, createWorker, getWorkerCode,
-  deployWorker, deleteWorker, getSubdomain, updateSubdomain, testApi,
-  getZones, getDnsRecords, createDnsRecord, deleteDnsRecord,
-  getKVNamespaces, getD1Databases, getR2Buckets,
-  getWorkerSchedules, updateWorkerSchedules, getPagesProjects, getQueues, getWorkflows,
-  getWorkerRoutes, createWorkerRoute, deleteWorkerRoute
+  deployWorker, deleteWorker, getSubdomain, updateSubdomain, testApi
 } from './actions';
 
 const PATHS = {
@@ -32,8 +28,6 @@ const PATHS = {
   send: <><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></>,
   refresh: <><polyline points="23 4 23 10 17 10" /><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10" /></>,
   back: <><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></>,
-  menu: <><path d="M4 6h16M4 12h16M4 18h16" /></>,
-  cloud: <><path d="M20 16.2A4.5 4.5 0 0 0 18 7.5a6 6 0 0 0-11.6 1.7A4 4 0 0 0 7 17h12" /></>,
 };
 
 function Icon({ n, size = 18 }) {
@@ -62,7 +56,6 @@ const NAV_ITEMS = [
   { id: 'other', label: 'Other', icon: 'list' },
   { id: 'create', label: 'Create', icon: 'plus' },
   { id: 'test', label: 'Test', icon: 'flask' },
-  { id: 'cloud', label: 'Cloudflare', icon: 'cloud' },
 ];
 
 const DEFAULT_BASE = 'https://postalcodeapi.cyberkingapi.workers.dev/';
@@ -90,27 +83,6 @@ export default function Home() {
   const [code, setCode] = useState('');
   const [theme, setTheme] = useState('royal');
   const [themeOpen, setThemeOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [zones, setZones] = useState([]);
-  const [selectedZone, setSelectedZone] = useState('');
-  const [dnsRecords, setDnsRecords] = useState([]);
-  const [kvNamespaces, setKvNamespaces] = useState([]);
-  const [d1Databases, setD1Databases] = useState([]);
-  const [r2Buckets, setR2Buckets] = useState([]);
-  const [dnsType, setDnsType] = useState('A');
-  const [dnsName, setDnsName] = useState('@');
-  const [dnsContent, setDnsContent] = useState('');
-  const [dnsProxied, setDnsProxied] = useState(true);
-  const [cloudLoading, setCloudLoading] = useState(false);
-  const [pagesProjects, setPagesProjects] = useState([]);
-  const [queues, setQueues] = useState([]);
-  const [workflows, setWorkflows] = useState([]);
-  const [selectedScheduleWorker, setSelectedScheduleWorker] = useState('');
-  const [workerSchedules, setWorkerSchedules] = useState([]);
-  const [newCron, setNewCron] = useState('');
-  const [workerRoutes, setWorkerRoutes] = useState([]);
-  const [newRoutePattern, setNewRoutePattern] = useState('');
-  const [newRouteScript, setNewRouteScript] = useState('');
 
   // API tester
   const [testBase, setTestBase] = useState(DEFAULT_BASE);
@@ -201,108 +173,6 @@ export default function Home() {
       if (domain.success) setSubdomain(domain.data);
       setStatus({ type: '', msg: '' });
     } else setStatus({ type: 'error', msg: result.message });
-  };
-
-  const loadCloudResources = async (tk = token, acc = accountId) => {
-    setCloudLoading(true);
-    const [z, kv, d1, r2, pages, q, wf] = await Promise.all([
-      getZones(tk), getKVNamespaces(tk, acc), getD1Databases(tk, acc), getR2Buckets(tk, acc),
-      getPagesProjects(tk, acc), getQueues(tk, acc), getWorkflows(tk, acc)
-    ]);
-    if (z.success) {
-      setZones(z.data);
-      if (!selectedZone && z.data.length) setSelectedZone(z.data[0].id);
-    }
-    if (kv.success) setKvNamespaces(kv.data);
-    if (d1.success) setD1Databases(d1.data);
-    if (r2.success) setR2Buckets(r2.data);
-    if (pages.success) setPagesProjects(pages.data);
-    if (q.success) setQueues(q.data);
-    if (wf.success) setWorkflows(wf.data);
-    const errors = [z, kv, d1, r2, pages, q, wf].filter(x => !x.success);
-    if (errors.length) setStatus({ type: 'error', msg: errors[0].message || 'कुछ Cloudflare resources load नहीं हुए' });
-    if (!selectedScheduleWorker && workers.length) setSelectedScheduleWorker(workers[0].id || workers[0].script_name || '');
-    setCloudLoading(false);
-  };
-
-  useEffect(() => {
-    if (isConnected && activeTab === 'cloud') loadCloudResources();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isConnected, activeTab]);
-
-  useEffect(() => {
-    if (!isConnected || !selectedZone || activeTab !== 'cloud') return;
-    getDnsRecords(token, selectedZone).then(r => {
-      if (r.success) setDnsRecords(r.data);
-      else setStatus({ type: 'error', msg: r.message });
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedZone, isConnected, activeTab]);
-
-  useEffect(() => {
-    if (!isConnected || activeTab !== 'cloud' || !selectedScheduleWorker) return;
-    getWorkerSchedules(token, accountId, selectedScheduleWorker).then(r => {
-      if (r.success) setWorkerSchedules(r.data);
-      else setStatus({ type: 'error', msg: r.message });
-    });
-  }, [selectedScheduleWorker, isConnected, activeTab, token, accountId]);
-
-  useEffect(() => {
-    if (!isConnected || activeTab !== 'cloud' || !selectedZone) return;
-    getWorkerRoutes(token, selectedZone).then(r => {
-      if (r.success) setWorkerRoutes(r.data);
-      else setWorkerRoutes([]);
-    });
-  }, [selectedZone, isConnected, activeTab, token]);
-
-  const handleSaveSchedules = async () => {
-    const schedules = newCron.split(',').map(x => x.trim()).filter(Boolean).map(cron => ({ cron }));
-    if (!selectedScheduleWorker || !schedules.length) return setStatus({ type: 'error', msg: 'कम से कम एक valid Cron expression डालें' });
-    const r = await updateWorkerSchedules(token, accountId, selectedScheduleWorker, schedules);
-    if (r.success) { setWorkerSchedules(r.data); setNewCron(''); setStatus({ type: 'success', msg: 'Cron schedules update हो गए' }); }
-    else setStatus({ type: 'error', msg: r.message });
-  };
-
-  const handleCreateRoute = async () => {
-    if (!selectedZone || !newRoutePattern.trim()) return setStatus({ type: 'error', msg: 'Route pattern डालें' });
-    const r = await createWorkerRoute(token, selectedZone, newRoutePattern.trim(), newRouteScript.trim());
-    if (r.success) {
-      setWorkerRoutes(items => [...items, r.data]);
-      setNewRoutePattern(''); setNewRouteScript('');
-      setStatus({ type: 'success', msg: 'Worker route create हो गया' });
-    } else setStatus({ type: 'error', msg: r.message });
-  };
-
-  const handleDeleteRoute = async (route) => {
-    if (!confirm('Selected Worker Route delete करें?')) return;
-    const r = await deleteWorkerRoute(token, selectedZone, route.id);
-    if (r.success) { setWorkerRoutes(items => items.filter(x => x.id !== route.id)); setStatus({ type: 'success', msg: 'Route delete हो गया' }); }
-    else setStatus({ type: 'error', msg: r.message });
-  };
-
-  const handleCreateDns = async () => {
-    if (!selectedZone || !dnsName.trim() || !dnsContent.trim()) {
-      return setStatus({ type: 'error', msg: 'DNS name और content भरें' });
-    }
-    const r = await createDnsRecord(token, selectedZone, {
-      type: dnsType, name: dnsName.trim(), content: dnsContent.trim(),
-      ttl: 1, proxied: dnsType === 'A' || dnsType === 'AAAA' || dnsType === 'CNAME' ? dnsProxied : false
-    });
-    if (r.success) {
-      setDnsContent('');
-      setStatus({ type: 'success', msg: 'DNS record create हो गया' });
-      const refreshed = await getDnsRecords(token, selectedZone);
-      if (refreshed.success) setDnsRecords(refreshed.data);
-    } else setStatus({ type: 'error', msg: r.message });
-  };
-
-  const handleDeleteDns = async (record) => {
-    if (!confirm(`${record.type} ${record.name} record delete करें?`)) return;
-    const r = await deleteDnsRecord(token, selectedZone, record.id);
-    if (r.success) {
-      setDnsRecords(items => items.filter(item => item.id !== record.id));
-      setStatus({ type: 'success', msg: 'DNS record delete हो गया' });
-    } else setStatus({ type: 'error', msg: r.message });
   };
 
   const setWorkerCategory = (name, category) => {
@@ -451,97 +321,6 @@ export default function Home() {
     </div>
   </section>;
 
-  const cloudView = <>
-    <section className="card cloud-overview">
-      <div className="section-heading">
-        <span className="ico"><Icon n="cloud" size={18} /></span>
-        <div><h2>Cloudflare Control Center</h2><p>Connected account के zones और storage resources</p></div>
-        <button className="btn sm" onClick={() => loadCloudResources()} disabled={cloudLoading}><Icon n="refresh" size={14} />{cloudLoading ? 'Loading' : 'Refresh'}</button>
-      </div>
-      <div className="resource-grid">
-        <div className="resource-stat"><b>{zones.length}</b><span>Zones</span></div>
-        <div className="resource-stat"><b>{kvNamespaces.length}</b><span>KV Namespaces</span></div>
-        <div className="resource-stat"><b>{d1Databases.length}</b><span>D1 Databases</span></div>
-        <div className="resource-stat"><b>{r2Buckets.length}</b><span>R2 Buckets</span></div>
-      </div>
-    </section>
-    <section className="card">
-      <div className="workers-title"><h3><span className="ico"><Icon n="globe" size={16} /></span>Zones &amp; DNS Manager</h3><span className="count">{zones.length} zones</span></div>
-      {zones.length === 0 ? <div className="empty">Zones नहीं मिलीं। Token में Zone:Read और DNS permissions check करें।</div> : <>
-        <label className="field-label" htmlFor="zone-select">Select Zone</label>
-        <select id="zone-select" className="input" value={selectedZone} onChange={e => setSelectedZone(e.target.value)}>
-          {zones.map(zone => <option key={zone.id} value={zone.id}>{zone.name} · {zone.status}</option>)}
-        </select>
-        <div className="dns-create">
-          <h4>Add DNS Record</h4>
-          <div className="dns-form-grid">
-            <div><label className="field-label" htmlFor="dns-type">Type</label><select id="dns-type" className="input" value={dnsType} onChange={e => setDnsType(e.target.value)}>{['A','AAAA','CNAME','TXT','MX','NS','SRV','CAA'].map(t => <option key={t}>{t}</option>)}</select></div>
-            <div><label className="field-label" htmlFor="dns-name">Name</label><input id="dns-name" className="input" value={dnsName} onChange={e => setDnsName(e.target.value)} placeholder="@ or api.example.com" /></div>
-          </div>
-          <label className="field-label" htmlFor="dns-content">Content / Target</label>
-          <input id="dns-content" className="input" value={dnsContent} onChange={e => setDnsContent(e.target.value)} placeholder="IP address, hostname or TXT value" />
-          {['A','AAAA','CNAME'].includes(dnsType) && <label className="dns-proxy"><input type="checkbox" checked={dnsProxied} onChange={e => setDnsProxied(e.target.checked)} /> Proxy through Cloudflare</label>}
-          <button className="btn block" onClick={handleCreateDns}><Icon n="plus" size={15} />Create DNS Record</button>
-        </div>
-        <div className="dns-list-head"><b>DNS Records</b><span>{dnsRecords.length} records</span></div>
-        {dnsRecords.length === 0 ? <div className="empty">Is zone mein DNS records nahi mile.</div> : dnsRecords.map(record => <div className="dns-record" key={record.id}>
-          <div><b>{record.name}</b><small>{record.type} · {record.content}</small></div>
-          <button className="btn sm red" onClick={() => handleDeleteDns(record)} aria-label={`Delete ${record.name}`}><Icon n="trash" size={14} />Delete</button>
-        </div>)}
-      </>}
-    </section>
-    <section className="card">
-      <h3><span className="ico"><Icon n="refresh" size={16} /></span>Workers Cron Triggers</h3>
-      <p className="tester-note">Cron schedule UTC time mein execute hota hai. Multiple expressions comma se separate karo.</p>
-      <label className="field-label" htmlFor="schedule-worker">Worker</label>
-      <select id="schedule-worker" className="input" value={selectedScheduleWorker} onChange={e => setSelectedScheduleWorker(e.target.value)}>
-        <option value="">Select Worker</option>
-        {workers.map(w => <option key={w.id || w.script_name} value={w.id || w.script_name}>{w.id || w.script_name}</option>)}
-      </select>
-      <div className="resource-list">
-        {workerSchedules.map((item, i) => <div className="resource-row" key={item.cron || i}><b>{item.cron}</b><small>Created: {item.created_on || '—'}</small></div>)}
-        {!workerSchedules.length && <div className="empty">No Cron schedules configured.</div>}
-      </div>
-      <label className="field-label" htmlFor="new-cron">Replace schedules (e.g. */10 * * * *)</label>
-      <input id="new-cron" className="input" value={newCron} onChange={e => setNewCron(e.target.value)} placeholder="*/10 * * * *" />
-      <button className="btn block" onClick={handleSaveSchedules} disabled={!selectedScheduleWorker}><Icon n="check" size={15} />Save Cron Schedules</button>
-    </section>
-    <section className="card">
-      <h3><span className="ico"><Icon n="link" size={16} /></span>Workers Routes</h3>
-      <p className="tester-note">Zone select karne par uske routes load honge.</p>
-      <label className="field-label" htmlFor="route-pattern">Route pattern</label>
-      <input id="route-pattern" className="input" value={newRoutePattern} onChange={e => setNewRoutePattern(e.target.value)} placeholder="example.com/api/*" />
-      <label className="field-label" htmlFor="route-script">Worker script (optional)</label>
-      <input id="route-script" className="input" value={newRouteScript} onChange={e => setNewRouteScript(e.target.value)} placeholder="worker-name" />
-      <button className="btn block" onClick={handleCreateRoute} disabled={!selectedZone}><Icon n="plus" size={15} />Create Route</button>
-      {workerRoutes.map(route => <div className="dns-record" key={route.id}><div><b>{route.pattern}</b><small>{route.script || 'No script'} · {route.id}</small></div><button className="btn sm red" onClick={() => handleDeleteRoute(route)}><Icon n="trash" size={14} />Delete</button></div>)}
-    </section>
-    <section className="card">
-      <h3><span className="ico"><Icon n="grid" size={16} /></span>Pages, Queues &amp; Workflows</h3>
-      <div className="resource-list">
-        <div><b>Pages Projects</b><span>{pagesProjects.length}</span></div>
-        {pagesProjects.map(x => <div className="resource-row" key={x.name}><b>{x.name}</b><small>{x.subdomain || x.production_branch || 'Cloudflare Pages'}</small></div>)}
-        <div><b>Queues</b><span>{queues.length}</span></div>
-        {queues.map(x => <div className="resource-row" key={x.queue_id || x.name}><b>{x.queue_name || x.name}</b><small>{x.queue_id || x.producers?.length || 'Queue'}</small></div>)}
-        <div><b>Workflows</b><span>{workflows.length}</span></div>
-        {workflows.map(x => <div className="resource-row" key={x.name}><b>{x.name}</b><small>{x.class_name || x.script_name || 'Workflow'}</small></div>)}
-      </div>
-      <p className="tester-note">Ye teen resources abhi list/overview mode mein hain; create, edit, deployment aur message operations ke dedicated screens abhi baaki hain.</p>
-    </section>
-    <section className="card">
-      <h3><span className="ico"><Icon n="grid" size={16} /></span>Storage Resources</h3>
-      <div className="resource-list">
-        <div><b>Workers KV</b><span>{kvNamespaces.length} namespaces</span></div>
-        {kvNamespaces.map(x => <div className="resource-row" key={x.id}><b>{x.title || x.id}</b><small>{x.id}</small></div>)}
-        <div><b>D1 Databases</b><span>{d1Databases.length} databases</span></div>
-        {d1Databases.map(x => <div className="resource-row" key={x.uuid}><b>{x.name}</b><small>{x.uuid}</small></div>)}
-        <div><b>R2 Buckets</b><span>{r2Buckets.length} buckets</span></div>
-        {r2Buckets.map(x => <div className="resource-row" key={x.name}><b>{x.name}</b><small>{x.creation_date || 'R2 bucket'}</small></div>)}
-      </div>
-      <p className="tester-note">Is panel mein abhi resource listing aur DNS record management available hai. KV, D1 aur R2 ke create/edit/delete controls next modules mein add kiye ja sakte hain.</p>
-    </section>
-  </>;
-
   const testerView = <section className="card tester-card">
     <div className="section-heading">
       <span className="ico"><Icon n="flask" size={17} /></span>
@@ -611,25 +390,14 @@ export default function Home() {
     {status.msg && <div className={`toast ${status.type}`} onClick={() => setStatus({ type: '', msg: '' })} role="status">{status.msg}</div>}
 
     <header className="header">
-      <div className="brand"><BrandMark /><div><h1>APIs Cloner</h1><small>Cloudflare Management Studio</small></div></div>
+      <div className="brand"><BrandMark /><div><h1>APIs Cloner</h1><small>Premium API &amp; Workers Studio</small></div></div>
       <div className="header-right">
-        <span className="owner-badge"><span className="owner-dot" />{isConnected ? 'Connected' : 'Owner'} <b>Anand Singh</b></span>
-        <button className={`menu-toggle${menuOpen ? ' open' : ''}`} onClick={() => setMenuOpen(v => !v)} aria-label={menuOpen ? 'Close menu' : 'Open menu'} aria-expanded={menuOpen}><Icon n={menuOpen ? 'x' : 'menu'} size={22} /></button>
+        <span className="owner-badge"><span className="owner-dot" />Owner <b>Anand Singh</b></span>
+        <button className="btn theme-btn" onClick={() => setThemeOpen(true)} aria-label="Change theme"><Icon n="palette" size={16} /><span>Theme</span></button>
+        {isConnected && <button onClick={disconnect} className="btn logout"><Icon n="logout" size={15} />Disconnect</button>}
+        {!isConnected && guest && <button onClick={() => setGuest(false)} className="btn logout"><Icon n="back" size={15} />Login</button>}
       </div>
     </header>
-    {menuOpen && <div className="menu-backdrop" onClick={() => setMenuOpen(false)}>
-      <aside className="menu-drawer" onClick={e => e.stopPropagation()}>
-        <div className="menu-drawer-head"><div><b>Control Menu</b><small>{isConnected ? 'Cloudflare account connected' : 'Guest mode'}</small></div><button className="menu-close" onClick={() => setMenuOpen(false)} aria-label="Close menu"><Icon n="x" /></button></div>
-        <div className="menu-links">
-          {NAV_ITEMS.map(item => <button key={item.id} className={`menu-link${activeTab === item.id ? ' active' : ''}`} onClick={() => { setActiveTab(item.id); setMenuOpen(false); if (item.id === 'test') setTestResult(null); if (editingWorker) setEditingWorker(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><Icon n={item.icon} size={18} /><span>{item.label}</span>{item.id === 'all' && <small>{workers.length}</small>}</button>)}
-        </div>
-        <div className="menu-actions">
-          <button className="btn sm block" onClick={() => { setThemeOpen(true); setMenuOpen(false); }}><Icon n="palette" size={15} />Change Theme</button>
-          {isConnected && <button onClick={() => { disconnect(); setMenuOpen(false); }} className="btn logout block"><Icon n="logout" size={15} />Disconnect Cloudflare</button>}
-          {!isConnected && guest && <button onClick={() => { setGuest(false); setMenuOpen(false); }} className="btn logout block"><Icon n="back" size={15} />Login</button>}
-        </div>
-      </aside>
-    </div>}
 
     <main className="stage">
       {showLogin ? <section className="card login-card">
@@ -656,7 +424,6 @@ export default function Home() {
         <textarea className="code" value={code} onChange={e => setCode(e.target.value)} spellCheck={false} autoCapitalize="off" autoCorrect="off" wrap="off" />
         <button onClick={handleDeploy} className="btn block"><Icon n="zap" size={16} />Save &amp; Deploy</button>
       </section>
-      : activeTab === 'cloud' ? cloudView
       : activeTab === 'test' ? testerView
       : activeTab === 'create' ? <>
         <section className="card">
@@ -690,6 +457,10 @@ export default function Home() {
         </section>
       </>}
     </main>
+
+    {isConnected && <nav className="bottom-nav" aria-label="Main navigation">
+      {NAV_ITEMS.map(item => <button key={item.id} className={`nav-item nav-${item.id}${activeTab === item.id ? ' active' : ''}`} onClick={() => { setActiveTab(item.id); if (item.id === 'test') setTestResult(null); if (editingWorker) setEditingWorker(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><Icon n={item.icon} size={19} /><span>{item.label}</span>{item.id === 'all' && <small>{workers.length}</small>}</button>)}
+    </nav>}
 
     <footer className="app-footer"><span className="footer-brand">APIs Cloner</span><span>Designed &amp; managed by <b>Anand Singh</b></span><span className="footer-status"><i />Premium API Studio</span></footer>
 
