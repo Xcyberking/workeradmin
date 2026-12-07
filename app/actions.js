@@ -177,3 +177,58 @@ export async function testApi(url, method = 'GET', body = '') {
     return { success: false, message: err.name === 'AbortError' ? 'Request timed out (20 seconds)' : err.message };
   } finally { clearTimeout(timer); }
 }
+
+
+/* ---------------- Cloudflare resource overview ---------------- */
+export async function getZones(token) {
+  try {
+    const data = await cfFetch(token, '/zones?per_page=50');
+    return { success: true, data: data.result || [] };
+  } catch (err) { return { success: false, message: err.message }; }
+}
+
+export async function getDnsRecords(token, zoneId) {
+  try {
+    const data = await cfFetch(token, `/zones/${encodeURIComponent(zoneId)}/dns_records?per_page=100`);
+    return { success: true, data: data.result || [] };
+  } catch (err) { return { success: false, message: err.message }; }
+}
+
+export async function createDnsRecord(token, zoneId, record) {
+  try {
+    const data = await cfFetch(token, `/zones/${encodeURIComponent(zoneId)}/dns_records`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(record)
+    });
+    return { success: true, data: data.result };
+  } catch (err) { return { success: false, message: err.message }; }
+}
+
+export async function deleteDnsRecord(token, zoneId, recordId) {
+  try {
+    await cfFetch(token, `/zones/${encodeURIComponent(zoneId)}/dns_records/${encodeURIComponent(recordId)}`, { method: 'DELETE' });
+    return { success: true };
+  } catch (err) { return { success: false, message: err.message }; }
+}
+
+export async function getKVNamespaces(token, accountId) {
+  try {
+    const data = await cfFetch(token, `/accounts/${encodeURIComponent(accountId)}/storage/kv/namespaces`);
+    return { success: true, data: data.result || [] };
+  } catch (err) { return { success: false, message: err.message }; }
+}
+
+export async function getD1Databases(token, accountId) {
+  try {
+    const data = await cfFetch(token, `/accounts/${encodeURIComponent(accountId)}/d1/database`);
+    return { success: true, data: data.result || [] };
+  } catch (err) { return { success: false, message: err.message }; }
+}
+
+export async function getR2Buckets(token, accountId) {
+  try {
+    const data = await cfFetch(token, `/accounts/${encodeURIComponent(accountId)}/r2/buckets`);
+    return { success: true, data: data.result?.buckets || [] };
+  } catch (err) { return { success: false, message: err.message }; }
+}
