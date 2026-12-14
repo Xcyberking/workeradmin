@@ -83,6 +83,12 @@ export default function Home() {
   const [code, setCode] = useState('');
   const [theme, setTheme] = useState('royal');
   const [themeOpen, setThemeOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [revealedUrls, setRevealedUrls] = useState({});
+  const [showTestBase, setShowTestBase] = useState(false);
+  const [showTestUrl, setShowTestUrl] = useState(false);
+  const [showSubdomain, setShowSubdomain] = useState(false);
+  const toggleUrl = (key) => setRevealedUrls(prev => ({ ...prev, [key]: !prev[key] }));
 
   // API tester
   const [testBase, setTestBase] = useState(DEFAULT_BASE);
@@ -314,7 +320,7 @@ export default function Home() {
   /* ---------------- Reusable views ---------------- */
   const subdomainCard = <section className="card">
     <h3><span className="ico"><Icon n="globe" size={16} /></span>Subdomain Manager</h3>
-    <p className="muted">Current domain: <b>{subdomain ? `*.${subdomain}.workers.dev` : 'Not configured'}</b></p>
+    <p className="muted">Current domain: <b>{subdomain ? (showSubdomain ? `*.${subdomain}.workers.dev` : '••••••••••••••••') : 'Not configured'}</b>{subdomain && <button className="url-eye" type="button" onClick={() => setShowSubdomain(v => !v)} aria-label={showSubdomain ? 'Hide domain' : 'Show domain'}>{showSubdomain ? 'Hide' : 'Show'}</button>}</p>
     <div className="row">
       <input className="input" aria-label="New subdomain" placeholder="New Subdomain" value={newSubdomain} onChange={e => setNewSubdomain(e.target.value)} autoCapitalize="off" />
       <button className="btn" onClick={handleSubdomain}><Icon n="check" size={16} />Save</button>
@@ -334,7 +340,8 @@ export default function Home() {
 
     <label className="field-label" htmlFor="test-base">API Base URL</label>
     <div className="input-action">
-      <input id="test-base" className="input" value={testBase} onChange={e => setTestBase(e.target.value)} placeholder="https://your-worker.workers.dev/" autoCapitalize="off" spellCheck={false} />
+      <input id="test-base" className="input" type={showTestBase ? 'text' : 'password'} value={testBase} onChange={e => setTestBase(e.target.value)} placeholder="API URL hidden — tap Show" autoCapitalize="off" spellCheck={false} />
+      <button className="btn sm icon-only" type="button" aria-label={showTestBase ? 'Hide base URL' : 'Show base URL'} onClick={() => setShowTestBase(v => !v)}>{showTestBase ? 'Hide' : 'Show'}</button>
       <button className="btn sm icon-only" aria-label="Copy base URL" onClick={() => copyText(testBase.trim(), 'API URL copy हो गया')}><Icon n="copy" size={16} /></button>
     </div>
 
@@ -349,8 +356,8 @@ export default function Home() {
     </div>
 
     <div className="url-preview">
-      <div className="url-head"><span>Final Test URL</span><button className="mini-btn" onClick={() => copyText(builtUrl, 'Test URL copy हो गया')}><Icon n="copy" size={13} />Copy URL</button></div>
-      <code>{builtUrl || 'Valid base URL डालें'}</code>
+      <div className="url-head"><span>Final Test URL</span><div className="url-tools"><button className="mini-btn" type="button" onClick={() => setShowTestUrl(v => !v)}>{showTestUrl ? 'Hide' : 'Show'}</button><button className="mini-btn" onClick={() => copyText(builtUrl, 'Test URL copy हो गया')}><Icon n="copy" size={13} />Copy URL</button></div></div>
+      <code>{showTestUrl ? (builtUrl || 'Valid base URL डालें') : '••••••••••••••••••••••••••••••••'}</code>
     </div>
 
     <div className="test-controls">
@@ -393,9 +400,7 @@ export default function Home() {
       <div className="brand"><BrandMark /><div><h1>APIs Cloner</h1><small>Premium API &amp; Workers Studio</small></div></div>
       <div className="header-right">
         <span className="owner-badge"><span className="owner-dot" />Owner <b>Anand Singh</b></span>
-        <button className="btn theme-btn" onClick={() => setThemeOpen(true)} aria-label="Change theme"><Icon n="palette" size={16} /><span>Theme</span></button>
-        {isConnected && <button onClick={disconnect} className="btn logout"><Icon n="logout" size={15} />Disconnect</button>}
-        {!isConnected && guest && <button onClick={() => setGuest(false)} className="btn logout"><Icon n="back" size={15} />Login</button>}
+        <button className={`menu-toggle${menuOpen ? ' active' : ''}`} type="button" aria-label={menuOpen ? 'Close menu' : 'Open menu'} aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)}><span></span><span></span><span></span></button>
       </div>
     </header>
 
@@ -444,23 +449,26 @@ export default function Home() {
           {filteredWorkers.length === 0 ? <div className="empty">{workers.length ? 'इस category में कोई match नहीं मिला। Search बदलकर देखें।' : 'अभी कोई Worker नहीं है। नीचे Create से पहला Worker बनाएं।'}</div> : filteredWorkers.map(worker => <article key={worker.id} className="worker">
             <div className="worker-top"><div className="name"><Icon n="zap" size={16} />{worker.id}</div><select aria-label={`${worker.id} category`} className="category-chip" value={categories[worker.id] || 'other'} onChange={e => setWorkerCategory(worker.id, e.target.value)}><option value="api">API</option><option value="tools">Tools</option><option value="other">Other</option></select></div>
             {workerUrl(worker.id)
-              ? <a href={workerUrl(worker.id)} target="_blank" rel="noreferrer"><Icon n="link" size={13} />{workerUrl(worker.id)}</a>
+              ? <div className="worker-url"><span><Icon n="link" size={13} />{revealedUrls[worker.id] ? workerUrl(worker.id) : '••••••••••••••••••••••••••'}</span><button className="url-eye" type="button" onClick={() => toggleUrl(worker.id)}>{revealedUrls[worker.id] ? 'Hide' : 'Show URL'}</button><button className="url-eye" type="button" onClick={() => copyText(workerUrl(worker.id), 'API URL copy हो गया')}>Copy</button>{revealedUrls[worker.id] && <a href={workerUrl(worker.id)} target="_blank" rel="noreferrer">Open</a>}</div>
               : <span className="no-url"><Icon n="link" size={13} />Set workers.dev subdomain to show URL</span>}
-            <div className="actions">
+            <details className="worker-actions"><summary>Manage Worker <span>⌄</span></summary><div className="actions">
               <button onClick={() => openTester(worker.id)} className="btn sm test-worker"><Icon n="flask" size={14} />Test</button>
               <button onClick={() => handleEdit(worker.id)} className="btn sm"><Icon n="edit" size={14} />Edit</button>
-              <button onClick={() => copyText(workerUrl(worker.id), 'API URL copy हो गया')} disabled={!workerUrl(worker.id)} className="btn sm"><Icon n="copy" size={14} />Copy</button>
+              <button onClick={() => copyText(workerUrl(worker.id), 'API URL copy हो गया')} disabled={!workerUrl(worker.id)} className="btn sm"><Icon n="copy" size={14} />Copy URL</button>
               <button onClick={() => handleDownload(worker.id)} className="btn sm blue"><Icon n="download" size={14} />Save</button>
               <button onClick={() => handleDelete(worker.id)} className="btn sm red"><Icon n="trash" size={14} />Delete</button>
-            </div>
+            </div></details>
           </article>)}
         </section>
       </>}
     </main>
 
-    {isConnected && <nav className="bottom-nav" aria-label="Main navigation">
-      {NAV_ITEMS.map(item => <button key={item.id} className={`nav-item nav-${item.id}${activeTab === item.id ? ' active' : ''}`} onClick={() => { setActiveTab(item.id); if (item.id === 'test') setTestResult(null); if (editingWorker) setEditingWorker(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><Icon n={item.icon} size={19} /><span>{item.label}</span>{item.id === 'all' && <small>{workers.length}</small>}</button>)}
-    </nav>}
+    {menuOpen && <><button className="menu-backdrop" aria-label="Close menu" onClick={() => setMenuOpen(false)} /><nav className="menu-drawer" aria-label="Main menu"><div className="drawer-title">Navigation</div>
+      {NAV_ITEMS.map(item => <button key={item.id} className={`drawer-item${activeTab === item.id ? ' active' : ''}`} onClick={() => { setActiveTab(item.id); setMenuOpen(false); if (item.id === 'test') setTestResult(null); if (editingWorker) setEditingWorker(null); window.scrollTo({ top: 0, behavior: 'auto' }); }}><Icon n={item.icon} size={18} /><span>{item.label}</span>{item.id === 'all' && <small>{workers.length}</small>}</button>)}
+      <div className="drawer-divider" /><button className="drawer-item" onClick={() => { setThemeOpen(true); setMenuOpen(false); }}><Icon n="palette" size={18} /><span>Theme</span></button>
+      {isConnected && <button className="drawer-item danger" onClick={() => { setMenuOpen(false); disconnect(); }}><Icon n="logout" size={18} /><span>Disconnect</span></button>}
+      {!isConnected && guest && <button className="drawer-item" onClick={() => { setGuest(false); setMenuOpen(false); }}><Icon n="back" size={18} /><span>Login</span></button>}
+    </nav></>}
 
     <footer className="app-footer"><span className="footer-brand">APIs Cloner</span><span>Designed &amp; managed by <b>Anand Singh</b></span><span className="footer-status"><i />Premium API Studio</span></footer>
 
