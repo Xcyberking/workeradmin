@@ -384,7 +384,7 @@ export default function Home() {
     {history.length > 0 && <div className="history">
       <div className="history-head"><b>Recent tests</b><button className="mini-btn" onClick={() => { setHistory([]); try { localStorage.removeItem('ac_test_history'); } catch {} }}>Clear</button></div>
       {history.map((h, i) => <button key={i} className="history-item" onClick={() => { setTestBase(h.base); setTestParam(h.param); setTestValue(h.value); setTestResult(null); }}>
-        <i className={h.ok ? 'dot ok' : 'dot err'} /><span>{h.param ? `?${h.param}=${h.value}` : '(no query)'}</span><small>{h.base.replace(/^https?:\/\//, '').slice(0, 32)}</small><em>{h.status || 'ERR'}</em>
+        <i className={h.ok ? 'dot ok' : 'dot err'} /><span>{h.param ? `?${h.param}=${h.value}` : '(no query)'}</span><small>API URL hidden</small><em>{h.status || 'ERR'}</em>
       </button>)}
     </div>}
 
