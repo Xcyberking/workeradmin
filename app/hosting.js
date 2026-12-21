@@ -70,7 +70,13 @@ export default function HostingPanel({ token, accountId, workers = [], onNotify 
     else notify('error', s.message);
   }
 
-  async function loadProjects() {\n    const r = await listPagesProjects(token, accountId);\n    if (r.success) setPagesProjects(r.projects || []);\n    else notify('error', 'Pages projects load नहीं हुए: ' + r.message);\n  }\n\n  async function loadDeployments() {
+  async function loadProjects() {
+    const r = await listPagesProjects(token, accountId);
+    if (r.success) setPagesProjects(r.projects || []);
+    else notify('error', 'Pages projects load नहीं हुए: ' + r.message);
+  }
+
+  async function loadDeployments() {
     if (!worker) return;
     const r = await getWorkerDeployments(token, accountId, worker);
     if (r.success) setDeployments(r.deployments || []);
@@ -81,7 +87,8 @@ export default function HostingPanel({ token, accountId, workers = [], onNotify 
     if (!worker) return;
     if (tab === 'files') loadFiles();
     if (tab === 'env') loadEnv();
-    if (tab === 'deploy') loadDeployments();\n    if (tab === 'projects') loadProjects();
+    if (tab === 'deploy') loadDeployments();
+    if (tab === 'projects') loadProjects();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [worker, tab]);
 
@@ -255,7 +262,11 @@ export default function HostingPanel({ token, accountId, workers = [], onNotify 
       .hosting-actions{display:flex;gap:8px;flex-wrap:wrap}
       .hosting-add{padding-top:12px;border-top:1px solid #e5eef8}
       .hosting-add summary{font-size:12px;font-weight:800;color:#1769d8;cursor:pointer;margin-bottom:10px}
-      .hosting-env-list{display:grid;gap:8px}\n      .hosting-project-list{display:grid;gap:8px}\n      .hosting-project{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px;border:1px solid #e0ebf8;border-radius:12px;background:#f9fbff}\n      .hosting-project>div{display:grid;gap:5px;min-width:0}.hosting-project b{font-size:12px;overflow-wrap:anywhere}.hosting-project small{font-size:10px;color:#7c91aa}.hosting-readonly{font-size:10px;color:#657f9e;font-weight:800}\n      .hosting-env-draft{display:grid;gap:7px;padding:10px;border:1px solid #e0ebf8;border-radius:11px;background:#fff}
+      .hosting-env-list{display:grid;gap:8px}
+      .hosting-project-list{display:grid;gap:8px}
+      .hosting-project{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px;border:1px solid #e0ebf8;border-radius:12px;background:#f9fbff}
+      .hosting-project>div{display:grid;gap:5px;min-width:0}.hosting-project b{font-size:12px;overflow-wrap:anywhere}.hosting-project small{font-size:10px;color:#7c91aa}.hosting-readonly{font-size:10px;color:#657f9e;font-weight:800}
+      .hosting-env-draft{display:grid;gap:7px;padding:10px;border:1px solid #e0ebf8;border-radius:11px;background:#fff}
       .hosting-env,.hosting-deployment{display:flex;align-items:center;gap:7px;padding:11px;border:1px solid #e0ebf8;border-radius:12px;background:#f9fbff}
       .hosting-env>div,.hosting-deployment>div{display:grid;gap:5px;min-width:0;flex:1}
       .hosting-env b,.hosting-deployment b{font-size:12px;overflow-wrap:anywhere}
