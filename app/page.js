@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import HostingPanel from './hosting';
 import {
   verifyToken, getWorkers, createWorker, getWorkerCode,
   deployWorker, deleteWorker, getSubdomain, updateSubdomain, testApi
@@ -56,6 +57,7 @@ const NAV_ITEMS = [
   { id: 'other', label: 'Other', icon: 'list' },
   { id: 'create', label: 'Create', icon: 'plus' },
   { id: 'test', label: 'Test', icon: 'flask' },
+  { id: 'hosting', label: 'Hosting', icon: 'folder' },
 ];
 
 const DEFAULT_BASE = 'https://postalcodeapi.cyberkingapi.workers.dev/';
@@ -429,6 +431,7 @@ export default function Home() {
         <textarea className="code" value={code} onChange={e => setCode(e.target.value)} spellCheck={false} autoCapitalize="off" autoCorrect="off" wrap="off" />
         <button onClick={handleDeploy} className="btn block"><Icon n="zap" size={16} />Save &amp; Deploy</button>
       </section>
+      : activeTab === 'hosting' ? <HostingPanel token={token} accountId={accountId} workers={workers} onNotify={(type, msg) => setStatus({ type, msg })} />
       : activeTab === 'test' ? testerView
       : activeTab === 'create' ? <>
         <section className="card">
