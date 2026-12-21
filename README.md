@@ -1,22 +1,52 @@
-# APIs Cloner — Worker Admin
+# Cyber Hosting Manager — Worker Admin
 
-Premium Cloudflare Workers & API management studio (Next.js).
+Mobile-first Cloudflare Workers and API management studio built with Next.js 14.
 
-## Features
-- Cloudflare Workers: create, edit/deploy, download, delete, categories (API / Tools / Other), subdomain manager
-- **5 premium themes**: Royal Blue, Midnight Violet, Emerald Night, Rose Sunset, Black Gold (choice is saved)
-- **API Tester** (works even without Cloudflare login)
-  - Base URL + `q` param builder: `https://postalcodeapi.cyberkingapi.workers.dev/?q={value}`
-  - Live response (pretty JSON), status, time, size, "API is working" indicator
-  - Copy API URL, copy final test URL, copy response, open in new tab
-  - Quick-test chips + recent test history
-  - Browser request first; if blocked by CORS, falls back to a server proxy (private/local addresses are blocked)
-- Copy URL button on every worker card
+## Existing features
+- Connect a Cloudflare account using an API Token and Account ID
+- List, create, edit/deploy, download, categorize, and delete Workers
+- Manage the account `workers.dev` subdomain
+- API endpoint tester with response preview, status, latency, and recent test history
+- Search Workers and hide URLs until revealed
+- Light/blue professional mobile interface and theme selection
 
-## Run
+## Hosting Manager (new)
+Open the three-line menu and select **Hosting** after connecting Cloudflare.
+
+- Upload a project ZIP to an existing Worker and deploy it
+- Read the project's `wrangler.toml` main entry when available
+- Browse uploaded Worker modules
+- Edit and redeploy text modules
+- Add a new JavaScript/JSON/HTML/CSS/text module
+- Delete non-entry modules
+- List, add, update, and delete plain-text environment variables
+- Add, replace, and delete Worker secrets
+- View deployment history and roll back traffic to a previous version
+
+### ZIP requirements
+- Upload limit in the UI: 9 MB
+- Maximum 80 files per ZIP
+- Supported module formats: JS/MJS/CJS, JSON, HTML, CSS, TXT, WASM and BIN
+- TypeScript and packages that require a build step must be compiled before upload
+- The ZIP should contain the project files at its root (or a valid `main` path in `wrangler.toml`)
+- `.env`, `node_modules`, `.git`, and `.wrangler` content is excluded
+- Uploading a ZIP replaces the selected Worker bundle; it does not create a new Worker automatically
+
+### Secrets and variables
+Cloudflare does not return the plaintext value of an existing secret. The panel displays secret names only; enter a new value to replace a secret. Use secrets for credentials and other sensitive values, not plain-text variables.
+
+## Cloudflare API Token permissions
+Create a scoped API Token for the account you intend to manage. The Worker features require permissions for:
+- Workers Scripts: Read
+- Workers Scripts: Edit
+- Workers Routes / Subdomains as needed for the existing subdomain controls
+
+Do not use a Global API Key. Keep the API Token private and disconnect on shared devices. The current app stores the connected token in browser local storage, so use a dedicated, least-privilege token.
+
+## Run locally
 ```bash
 npm install
 npm run dev
 ```
 
-Owner: Anand Singh
+Owner: Xcyberking
