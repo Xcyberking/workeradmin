@@ -2,13 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import {
-  uploadWorkerZip, getWorkerFiles, saveWorkerFile, addWorkerFile, deleteWorkerFile,
+  uploadWorkerZip, createWorkerProjectFromZip, listPagesProjects, getWorkerFiles, saveWorkerFile, addWorkerFile, deleteWorkerFile,
   getWorkerBindings, saveWorkerVar, deleteWorkerVar, listWorkerSecrets,
   saveWorkerSecret, deleteWorkerSecret, getWorkerDeployments, rollbackWorker,
 } from './hosting-actions';
 
 const tabs = [
-  ['zip', 'ZIP Upload'], ['files', 'Files'], ['env', 'ENV & Secrets'], ['deploy', 'Deployments'],
+  ['projects', 'All Projects'], ['create', 'New Project'], ['zip', 'ZIP Upload'], ['files', 'Files'], ['env', 'ENV & Secrets'], ['deploy', 'Deployments'],
 ];
 
 function encodeBase64(buffer) {
@@ -19,7 +19,7 @@ function encodeBase64(buffer) {
   return btoa(binary);
 }
 
-export default function HostingPanel({ token, accountId, workers = [], onNotify = () => {} }) {
+export default function HostingPanel({ token, accountId, workers = [], onNotify = () => {}, onRefresh = () => {} }) {
   const [worker, setWorker] = useState(workers[0]?.id || '');
   const [tab, setTab] = useState('zip');
   const [busy, setBusy] = useState(false);
@@ -31,8 +31,11 @@ export default function HostingPanel({ token, accountId, workers = [], onNotify 
   const [newFileCode, setNewFileCode] = useState('export default {\n  async fetch(request, env) {\n    return new Response("Hello from new module");\n  }\n};');
   const [vars, setVars] = useState([]);
   const [secrets, setSecrets] = useState([]);
-  const [envName, setEnvName] = useState('');
-  const [envValue, setEnvValue] = useState('');
+  const [envRows, setEnvRows] = useState([{ id: 1, name: '', value: '' }]);
+  const [nextEnvId, setNextEnvId] = useState(2);
+  const [projectName, setProjectName] = useState('');
+  const [projectZipName, setProjectZipName] = useState('');
+  const [pagesProjects, setPagesProjects] = useState([]);
   const [secretName, setSecretName] = useState('');
   const [secretValue, setSecretValue] = useState('');
   const [deployments, setDeployments] = useState([]);
@@ -67,7 +70,7 @@ export default function HostingPanel({ token, accountId, workers = [], onNotify 
     else notify('error', s.message);
   }
 
-  async function loadDeployments() {
+  async function loadProjects() {\n    const r = await listPagesProjects(token, accountId);\n    if (r.success) setPagesProjects(r.projects || []);\n    else notify('error', 'Pages projects load नहीं हुए: ' + r.message);\n  }\n\n  async function loadDeployments() {
     if (!worker) return;
     const r = await getWorkerDeployments(token, accountId, worker);
     if (r.success) setDeployments(r.deployments || []);
@@ -78,7 +81,7 @@ export default function HostingPanel({ token, accountId, workers = [], onNotify 
     if (!worker) return;
     if (tab === 'files') loadFiles();
     if (tab === 'env') loadEnv();
-    if (tab === 'deploy') loadDeployments();
+    if (tab === 'deploy') loadDeployments();\n    if (tab === 'projects') loadProjects();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [worker, tab]);
 
@@ -95,6 +98,23 @@ export default function HostingPanel({ token, accountId, workers = [], onNotify 
       }
     } catch (error) { notify('error', error.message); }
     finally { setBusy(false); }
+  }
+
+  async function handleCreateProject(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setProjectZipName(file.name);
+    if (!/^[a-z0-9-]{1,63}$/.test(projectName.trim())) return notify('error', 'Project name में lowercase, numbers और hyphen रखें (max 63)।');
+    if (!file.name.toLowerCase().endsWith('.zip')) return notify('error', 'केवल ZIP file चुनें।');
+    if (file.size > 9 * 1024 * 1024) return notify('error', 'ZIP 9 MB से छोटी रखें।');
+    setBusy(true);
+    try {
+      const base64 = encodeBase64(await file.arrayBuffer());
+      const r = await createWorkerProjectFromZip(token, accountId, projectName.trim(), base64);
+      if (r.success) { notify('success', r.message); setProjectName(''); setProjectZipName(''); await onRefresh(); setTab('projects'); }
+      else notify('error', r.message);
+    } catch (error) { notify('error', error.message); }
+    finally { setBusy(false); e.target.value = ''; }
   }
 
   async function handleZip(e) {
@@ -137,6 +157,25 @@ export default function HostingPanel({ token, accountId, workers = [], onNotify 
       </div>
       {message && <div className={'hosting-message ' + messageType}>{message}</div>}
 
+      {tab === 'projects' && <div className="hosting-card">
+        <div className="hosting-row"><h3>All Cloudflare Workers</h3><button type="button" className="hosting-small" onClick={async () => { await onRefresh(); await loadProjects(); }} disabled={busy}>Refresh all</button></div>
+        <p>Connected Cloudflare account के सभी Workers. किसी Worker को चुनकर उसकी files, ENV, secrets और deployments manage करें।</p>
+        <div className="hosting-project-list">{workers.map(w => <div className="hosting-project" key={w.id}><div><b>{w.id}</b><small>{w.modified_on ? new Date(w.modified_on).toLocaleString() : 'Cloudflare Worker'}</small></div><button className="hosting-small" onClick={() => { setWorker(w.id); setTab('files'); }}>Manage</button></div>)}</div>
+        {!workers.length && <div className="hosting-empty">इस account में Worker नहीं मिला।</div>}
+        <div className="hosting-divider" /><h3>Cloudflare Pages projects</h3>
+        <div className="hosting-project-list">{pagesProjects.map(p => <div className="hosting-project" key={p.name}><div><b>{p.name}</b><small>{p.subdomain || 'Pages project'} · {p.production_branch || 'No production branch'}</small></div><span className="hosting-readonly">Pages</span></div>)}</div>
+        {!pagesProjects.length && <div className="hosting-empty">Pages projects नहीं मिले या token permission उपलब्ध नहीं है।</div>}
+      </div>}
+
+      {tab === 'create' && <div className="hosting-card">
+        <h3>Create a new Worker project</h3>
+        <p>Project का नाम और ZIP चुनें। नया Worker बनाया जाएगा और ZIP का source उसी में deploy होगा; existing Worker overwrite नहीं होगा।</p>
+        <label className="hosting-label">Project / Worker name</label>
+        <input className="hosting-input" placeholder="my-api-project" value={projectName} onChange={e => setProjectName(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} />
+        <label className="hosting-upload"><span className="hosting-upload-icon">↑</span><b>{projectZipName || 'Choose project ZIP'}</b><small>Maximum 9 MB · Up to 80 files</small><input type="file" accept=".zip,application/zip" onChange={handleCreateProject} disabled={busy} /></label>
+        <div className="hosting-note">नया Worker बनाने के लिए token में Workers Scripts: Edit permission जरूरी है। ZIP में JavaScript build output रखें।</div>
+      </div>}
+
       {tab === 'zip' && <div className="hosting-card">
         <h3>Upload project ZIP</h3>
         <p>ZIP में Worker का JavaScript source और उसके local modules रखें। Existing Worker source को replace करके deploy किया जाएगा।</p>
@@ -164,7 +203,9 @@ export default function HostingPanel({ token, accountId, workers = [], onNotify 
         <div className="hosting-row"><h3>Environment variables</h3><button className="hosting-small" onClick={loadEnv} disabled={busy}>Refresh</button></div>
         <p>Plain variables की value पढ़ी और edit की जा सकती है। Sensitive values के लिए Secrets का उपयोग करें।</p>
         <div className="hosting-env-list">{vars.map(v => <div className="hosting-env" key={v.name}><div><b>{v.name}</b><code>{v.value}</code></div><button className="hosting-danger" disabled={busy} onClick={() => { if (confirm(v.name + ' delete करें?')) run(() => deleteWorkerVar(token, accountId, worker, v.name)); }}>Delete</button><button className="hosting-small" disabled={busy} onClick={() => { setEnvName(v.name); setEnvValue(v.value); }}>Edit</button></div>)}{!vars.length && <div className="hosting-empty">कोई plain environment variable नहीं है।</div>}</div>
-        <div className="hosting-form"><h4>Add / Update variable</h4><input className="hosting-input" placeholder="VARIABLE_NAME" value={envName} onChange={e => setEnvName(e.target.value.toUpperCase())} /><textarea className="hosting-input hosting-value" placeholder="Variable value" value={envValue} onChange={e => setEnvValue(e.target.value)} /><button className="hosting-primary" disabled={busy || !envName.trim()} onClick={() => run(async () => { const r = await saveWorkerVar(token, accountId, worker, envName.trim(), envValue); if (r.success) { setEnvName(''); setEnvValue(''); } return r; })}>Save variable</button></div>
+        <div className="hosting-form"><div className="hosting-row"><h4>Add multiple environment variables</h4><button type="button" className="hosting-small" onClick={() => { setEnvRows(rows => [...rows, { id: nextEnvId, name: '', value: '' }]); setNextEnvId(id => id + 1); }}>+ Add ENV</button></div>
+          {envRows.map((row, index) => <div className="hosting-env-draft" key={row.id}><div className="hosting-row"><b>ENV #{index + 1}</b>{envRows.length > 1 && <button type="button" className="hosting-danger" onClick={() => setEnvRows(rows => rows.filter(r => r.id !== row.id))}>Remove</button>}</div><input className="hosting-input" placeholder="VARIABLE_NAME" value={row.name} onChange={e => setEnvRows(rows => rows.map(r => r.id === row.id ? { ...r, name: e.target.value.toUpperCase() } : r))} /><textarea className="hosting-input hosting-value" placeholder="Variable value" value={row.value} onChange={e => setEnvRows(rows => rows.map(r => r.id === row.id ? { ...r, value: e.target.value } : r))} /></div>)}
+          <button className="hosting-primary" disabled={busy || !envRows.some(r => r.name.trim())} onClick={() => run(async () => { const filled = envRows.filter(r => r.name.trim()); for (const row of filled) { const result = await saveWorkerVar(token, accountId, worker, row.name.trim(), row.value); if (!result.success) return result; } setEnvRows([{ id: 1, name: '', value: '' }]); setNextEnvId(2); return { success: true, message: filled.length + ' ENV variables save हो गए।' }; })}>Save all ENV variables</button></div>
         <div className="hosting-divider" />
         <h3>Secrets</h3><p>Secret values Cloudflare वापस नहीं दिखाता। Update करने के लिए नया value डालें।</p>
         <div className="hosting-env-list">{secrets.map(s => <div className="hosting-env" key={s.name}><div><b>{s.name}</b><code>••••••••••••••••</code></div><button className="hosting-danger" disabled={busy} onClick={() => { if (confirm(s.name + ' secret delete करें?')) run(() => deleteWorkerSecret(token, accountId, worker, s.name)); }}>Delete</button><button className="hosting-small" onClick={() => setSecretName(s.name)}>Replace</button></div>)}{!secrets.length && <div className="hosting-empty">कोई secret नहीं मिला।</div>}</div>
@@ -191,7 +232,7 @@ export default function HostingPanel({ token, accountId, workers = [], onNotify 
       .hosting-live{font-size:10px;font-weight:800;color:#08744f;background:#e9f9f1;border-radius:99px;padding:7px 10px}
       .hosting-label{display:block;margin:5px 0 7px;font-size:12px;font-weight:800;color:#42658e}
       .hosting-input{width:100%;min-height:46px;border:1px solid #d8e6f7;border-radius:12px;padding:10px 12px;background:#fff;color:#173b65;outline:none}
-      .hosting-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:5px;border:1px solid #dce9f8;border-radius:14px;background:#edf5ff}
+      .hosting-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:5px;border:1px solid #dce9f8;border-radius:14px;background:#edf5ff}
       .hosting-tabs button{min-height:42px;border:0;border-radius:10px;background:transparent;color:#547394;font-size:11px;font-weight:800}
       .hosting-tabs button.selected{background:#1769d8;color:white;box-shadow:0 3px 10px #1769d833}
       .hosting-card{padding:17px;border:1px solid #dce9f8;border-radius:18px;background:#fff;display:grid;gap:12px}
@@ -214,7 +255,7 @@ export default function HostingPanel({ token, accountId, workers = [], onNotify 
       .hosting-actions{display:flex;gap:8px;flex-wrap:wrap}
       .hosting-add{padding-top:12px;border-top:1px solid #e5eef8}
       .hosting-add summary{font-size:12px;font-weight:800;color:#1769d8;cursor:pointer;margin-bottom:10px}
-      .hosting-env-list{display:grid;gap:8px}
+      .hosting-env-list{display:grid;gap:8px}\n      .hosting-project-list{display:grid;gap:8px}\n      .hosting-project{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px;border:1px solid #e0ebf8;border-radius:12px;background:#f9fbff}\n      .hosting-project>div{display:grid;gap:5px;min-width:0}.hosting-project b{font-size:12px;overflow-wrap:anywhere}.hosting-project small{font-size:10px;color:#7c91aa}.hosting-readonly{font-size:10px;color:#657f9e;font-weight:800}\n      .hosting-env-draft{display:grid;gap:7px;padding:10px;border:1px solid #e0ebf8;border-radius:11px;background:#fff}
       .hosting-env,.hosting-deployment{display:flex;align-items:center;gap:7px;padding:11px;border:1px solid #e0ebf8;border-radius:12px;background:#f9fbff}
       .hosting-env>div,.hosting-deployment>div{display:grid;gap:5px;min-width:0;flex:1}
       .hosting-env b,.hosting-deployment b{font-size:12px;overflow-wrap:anywhere}
