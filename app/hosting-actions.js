@@ -246,9 +246,8 @@ export async function rollbackWorker(token, accountId, workerName, versionId) {
 
 export async function createWorkerProjectFromZip(token, accountId, workerName, zipBase64) {
   try {
-    if (!token || !accountId || !/^[a-z0-9-]{1, workers ? 63 : 63}$/.test(workerName)) {
-      if (!/^[a-z0-9-]{1,63}$/.test(workerName || '')) throw new Error('Worker name: lowercase letters, numbers और hyphen (max 63) रखें।');
-    }
+    if (!token || !accountId) throw new Error('Cloudflare token और account ID जरूरी हैं।');
+    if (!/^[a-z0-9-]{1,63}$/.test(workerName || '')) throw new Error('Worker name: lowercase letters, numbers और hyphen (max 63) रखें।');
     if (!/^[a-z0-9-]{1,63}$/.test(workerName || '')) throw new Error('Worker name सही नहीं है।');
     if (zipBase64.length > 12 * 1024 * 1024) throw new Error('ZIP 9 MB से छोटी रखें।');
     const zip = await JSZip.loadAsync(Buffer.from(zipBase64, 'base64'));
