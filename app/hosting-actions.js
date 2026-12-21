@@ -180,9 +180,10 @@ export async function saveWorkerVar(token, accountId, workerName, name, value) {
     const current = data.result?.settings || data.result || {};
     const bindings = (current.bindings || []).filter(b => b.name !== name);
     bindings.push({ type: 'plain_text', name, text: value });
+    const form = new FormData();
+    form.append('settings', new Blob([JSON.stringify({ bindings })], { type: 'application/json' }), 'settings.json');
     await cfRequest(token, `/accounts/${accountId}/workers/scripts/${encodeURIComponent(workerName)}/settings`, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...current, bindings }),
+      method: 'PATCH', body: form,
     });
     return { success: true, message: 'Environment variable save हो गया।' };
   } catch (error) { return { success: false, message: error.message }; }
@@ -193,9 +194,10 @@ export async function deleteWorkerVar(token, accountId, workerName, name) {
     const { data } = await cfRequest(token, `/accounts/${accountId}/workers/scripts/${encodeURIComponent(workerName)}/settings`);
     const current = data.result?.settings || data.result || {};
     const bindings = (current.bindings || []).filter(b => !(b.type === 'plain_text' && b.name === name));
+    const form = new FormData();
+    form.append('settings', new Blob([JSON.stringify({ bindings })], { type: 'application/json' }), 'settings.json');
     await cfRequest(token, `/accounts/${accountId}/workers/scripts/${encodeURIComponent(workerName)}/settings`, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...current, bindings }),
+      method: 'PATCH', body: form,
     });
     return { success: true, message: 'Variable delete हो गया।' };
   } catch (error) { return { success: false, message: error.message }; }
