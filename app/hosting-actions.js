@@ -243,3 +243,43 @@ export async function rollbackWorker(token, accountId, workerName, versionId) {
     return { success: true, message: 'Selected version पर rollback deploy हो गया।' };
   } catch (error) { return { success: false, message: error.message }; }
 }
+
+export async function createWorkerProjectFromZip(token, accountId, workerName, zipBase64) {
+  try {
+    if (!token || !accountId || !/^[a-z0-9-]{1, workers ? 63 : 63}$/.test(workerName)) {
+      if (!/^[a-z0-9-]{1,63}$/.test(workerName || '')) throw new Error('Worker name: lowercase letters, numbers और hyphen (max 63) रखें।');
+    }
+    if (!/^[a-z0-9-]{1,63}$/.test(workerName || '')) throw new Error('Worker name सही नहीं है।');
+    if (zipBase64.length > 12 * 1024 * 1024) throw new Error('ZIP 9 MB से छोटी रखें।');
+    const zip = await JSZip.loadAsync(Buffer.from(zipBase64, 'base64'));
+    const files = Object.values(zip.files).filter(f => !f.dir && safePath(f.name));
+    if (!files.length || files.length > 80) throw new Error('ZIP में 1 से 80 तक supported files रखें।');
+    const config = files.find(f => ['wrangler.toml', 'wrangler.json', 'wrangler.jsonc'].includes(f.name));
+    let configuredMain = '';
+    if (config) {
+      const source = await config.async('string');
+      if (config.name.endsWith('.toml')) configuredMain = source.match(/^\\s*main\\s*=\\s*["']([^"']+)["']/m)?.[1] || '';
+      else { try { configuredMain = JSON.parse(source).main || ''; } catch {} }
+    }
+    const modules = [];
+    for (const file of files) if (/\\.(m?js|cjs|json|html|css|txt)$/i.test(file.name)) {
+      modules.push({ name: file.name, content: await file.async('nodebuffer'), contentType: mimeFor(file.name) });
+    }
+    if (!modules.length) throw new Error('ZIP में JavaScript modules नहीं मिले। TypeScript को पहले build करें।');
+    const main = [configuredMain, 'src/index.js', 'index.js', 'worker.js', 'index.mjs'].find(p => p && modules.some(m => m.name === p)) || modules[0].name;
+    await uploadBundle(token, accountId, workerName, modules, { main_module: main, compatibility_date: '2026-12-21' });
+    try {
+      await cfRequest(token, `/accounts/${accountId}/workers/scripts/${encodeURIComponent(workerName)}/subdomain`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: true }),
+      });
+    } catch {}
+    return { success: true, message: `Project ${workerName} create और deploy हो गया। ${modules.length} files upload हुईं।` };
+  } catch (error) { return { success: false, message: error.message }; }
+}
+
+export async function listPagesProjects(token, accountId) {
+  try {
+    const { data } = await cfRequest(token, `/accounts/${accountId}/pages/projects`);
+    return { success: true, projects: data.result || [] };
+  } catch (error) { return { success: false, message: error.message }; }
+}
