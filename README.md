@@ -11,15 +11,15 @@ Mobile-first Cloudflare Workers and API management studio built with Next.js 14.
 - Light/blue professional mobile interface and theme selection
 
 ## Hosting Manager (new)
-Open the three-line menu and select **Hosting** after connecting Cloudflare.
+Open the three-line menu and select **Hosting** after connecting Cloudflare. The Hosting panel includes an all-project inventory, ZIP-based Worker project creation, and per-Worker management.
 
-- Upload a project ZIP to an existing Worker and deploy it
+- View all Workers in the connected Cloudflare account and open a Worker for management\n- Create a brand-new Worker project by entering a project name and uploading a ZIP (does not overwrite an existing Worker)\n- List Cloudflare Pages projects (read-only inventory; Pages ZIP deployment is not included yet)\n- Upload a project ZIP to an existing Worker and deploy it
 - Read the project's `wrangler.toml` main entry when available
 - Browse uploaded Worker modules
 - Edit and redeploy text modules
 - Add a new JavaScript/JSON/HTML/CSS/text module
 - Delete non-entry modules
-- List, add, update, and delete plain-text environment variables
+- Add multiple environment-variable rows with **+ Add ENV**, then save all rows in one action\n- List, add, update, and delete plain-text environment variables
 - Add, replace, and delete Worker secrets
 - View deployment history and roll back traffic to a previous version
 
@@ -50,3 +50,4 @@ npm run dev
 ```
 
 Owner: Xcyberking
+\n## Additional permissions\nFor the Pages project inventory, add Cloudflare Pages: Read to the API Token. Worker project creation and management need Workers Scripts: Edit and Workers Scripts: Read. Secrets require the corresponding Worker secrets permission.\n
