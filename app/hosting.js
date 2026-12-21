@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   uploadWorkerZip, getWorkerFiles, saveWorkerFile, addWorkerFile, deleteWorkerFile,
   getWorkerBindings, saveWorkerVar, deleteWorkerVar, listWorkerSecrets,
@@ -40,7 +40,6 @@ export default function HostingPanel({ token, accountId, workers = [], onNotify 
   const [message, setMessage] = useState('');
   const [messageType, setMessageType] = useState('info');
 
-  const selected = useMemo(() => workers.find(w => w.id === worker), [workers, worker]);
   const notify = (type, text) => { setMessage(text); setMessageType(type); onNotify(type, text); };
 
   async function loadFiles() {
