@@ -26,7 +26,6 @@ function mimeFor(name) {
     js: 'application/javascript+module', mjs: 'application/javascript+module',
     cjs: 'application/javascript+module', json: 'application/json',
     html: 'text/html', css: 'text/css', txt: 'text/plain',
-    wasm: 'application/wasm', bin: 'application/octet-stream',
   })[ext] || 'text/plain';
 }
 
@@ -107,7 +106,7 @@ export async function uploadWorkerZip(token, accountId, workerName, zipBase64) {
     }
     const modules = [];
     for (const file of files) {
-      if (!/\.(m?js|cjs|json|html|css|txt|wasm|bin)$/i.test(file.name)) continue;
+      if (!/\.(m?js|cjs|json|html|css|txt)$/i.test(file.name)) continue;
       modules.push({ name: file.name, content: await file.async('nodebuffer'), contentType: mimeFor(file.name) });
     }
     if (!modules.length) throw new Error('ZIP में JavaScript modules नहीं मिले। TypeScript को पहले build करके JavaScript ZIP करें।');
