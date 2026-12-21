@@ -78,7 +78,7 @@ async function uploadBundle(token, accountId, workerName, modules, metadata = {}
     ...metadata,
     main_module: mainModule,
     compatibility_date: metadata.compatibility_date || '2026-12-21',
-    keep_bindings: ['secret_text'],
+    keep_bindings: ['plain_text', 'secret_text'],
   };
   form.append('metadata', new Blob([JSON.stringify(nextMetadata)], { type: 'application/json' }), 'metadata.json');
   for (const file of modules) {
@@ -248,7 +248,6 @@ export async function createWorkerProjectFromZip(token, accountId, workerName, z
   try {
     if (!token || !accountId) throw new Error('Cloudflare token और account ID जरूरी हैं।');
     if (!/^[a-z0-9-]{1,63}$/.test(workerName || '')) throw new Error('Worker name: lowercase letters, numbers और hyphen (max 63) रखें।');
-    if (!/^[a-z0-9-]{1,63}$/.test(workerName || '')) throw new Error('Worker name सही नहीं है।');
     if (zipBase64.length > 12 * 1024 * 1024) throw new Error('ZIP 9 MB से छोटी रखें।');
     const zip = await JSZip.loadAsync(Buffer.from(zipBase64, 'base64'));
     const files = Object.values(zip.files).filter(f => !f.dir && safePath(f.name));
