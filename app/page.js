@@ -57,7 +57,7 @@ const NAV_ITEMS = [
   { id: 'other', label: 'Other', icon: 'list' },
   { id: 'create', label: 'Create', icon: 'plus' },
   { id: 'test', label: 'Test', icon: 'flask' },
-  { id: 'hosting', label: 'Hosting', icon: 'folder' },
+  { id: 'hosting', label: 'Hosting', icon: 'list' },
 ];
 
 const DEFAULT_BASE = 'https://postalcodeapi.cyberkingapi.workers.dev/';
