@@ -20,8 +20,8 @@ async function cfFetch(token, endpoint, options = {}) {
     throw new Error(detail);
   }
   const contentType = res.headers.get('content-type');
-  if (contentType && contentType.includes('application/json')) return await res.json();
-  return await res.text();
+  if (contentType && contentType.includes('application/json')) return payload;
+  return raw;
 }
 
 export async function verifyToken(token, accountId) {
