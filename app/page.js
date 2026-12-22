@@ -145,7 +145,7 @@ export default function Home() {
 
   const autoConnect = async (tk, acc) => {
     setLoading(true);
-    const res = await verifyToken(tk);
+    const res = await verifyToken(tk, acc);
     if (res.success) { setIsConnected(true); await loadData(tk, acc); }
     else disconnect();
     setLoading(false);
@@ -154,7 +154,7 @@ export default function Home() {
   const handleConnect = async () => {
     if (!token || !accountId) return setStatus({ type: 'error', msg: 'Cloudflare Token और Account ID डालें' });
     setLoading(true);
-    const res = await verifyToken(token);
+    const res = await verifyToken(token, accountId);
     if (res.success) {
       localStorage.setItem('cf_token', token);
       localStorage.setItem('cf_acc', accountId);
