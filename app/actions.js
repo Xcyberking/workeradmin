@@ -11,20 +11,47 @@ async function cfFetch(token, endpoint, options = {}) {
       ...(options.headers || {})
     }
   });
-  if (!res.ok) {
-    const errorText = await res.text();
-    throw new Error(errorText);
+  const raw = await res.text();
+  let payload;
+  try { payload = raw ? JSON.parse(raw) : null; } catch { payload = null; }
+  if (!res.ok || payload?.success === false) {
+    const cfErrors = Array.isArray(payload?.errors) ? payload.errors : [];
+    const detail = cfErrors.map(e => `[${e.code}] ${e.message}`).join('; ') || raw || `HTTP ${res.status}`;
+    throw new Error(detail);
   }
   const contentType = res.headers.get('content-type');
   if (contentType && contentType.includes('application/json')) return await res.json();
   return await res.text();
 }
 
-export async function verifyToken(token) {
+export async function verifyToken(token, accountId) {
   try {
-    const data = await cfFetch(token, '/user/tokens/verify');
-    return { success: true, message: `Token valid: ${data.result.status}` };
-  } catch (err) { return { success: false, message: err.message }; }
+    if (!token?.trim()) return { success: false, message: 'Cloudflare API Token डालें।' };
+    if (!/^[a-f0-9]{32}$/i.test(String(accountId || '').trim())) {
+      return { success: false, message: 'Account ID 32-character hexadecimal Cloudflare Account ID होना चाहिए।' };
+    }
+
+    const verified = await cfFetch(token.trim(), '/user/tokens/verify');
+    if (verified?.result?.status !== 'active') {
+      return { success: false, message: 'Cloudflare token active नहीं है। नया API Token बनाकर दोबारा connect करें।' };
+    }
+
+    // Verify the exact account + Workers permission before saving credentials.
+    await cfFetch(token.trim(), `/accounts/${accountId.trim()}/workers/scripts?per_page=1`);
+    return { success: true, message: 'Token active और Workers account access verified है।' };
+  } catch (err) {
+    const message = String(err?.message || 'Cloudflare authentication failed');
+    if (message.includes('10000') || message.toLowerCase().includes('authentication error')) {
+      return {
+        success: false,
+        message: 'Cloudflare ने token reject किया (Error 10000). Cloudflare Dashboard → My Profile → API Tokens में token को check करें: Workers Scripts: Read permission (कम से कम) और सही Cloudflare Account resource scope दें. अगर app में token पुराना/rotated है तो नया token डालें. Global API Key को API Token field में न डालें.'
+      };
+    }
+    if (message.includes('9106')) {
+      return { success: false, message: 'API Token invalid या गलत format में है. पूरा Cloudflare API Token दोबारा paste करें; Global API Key यहाँ काम नहीं करेगी।' };
+    }
+    return { success: false, message: `Cloudflare verification failed: ${message}` };
+  }
 }
 
 export async function getWorkers(token, accountId) {
