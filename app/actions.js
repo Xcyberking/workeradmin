@@ -4,6 +4,11 @@ import {
   cfRequest,
   readWorkerBundle,
   uploadBundle,
+  ensureWorkerRoute,
+  getWorkerRouteStatus,
+  getAccountSubdomainSafe,
+  isValidWorkerName,
+  isCloudflareNotHerePage,
   DEFAULT_COMPAT_DATE,
 } from './lib/cf-utils';
 
@@ -22,13 +27,20 @@ export async function verifyToken(token, accountId) {
     }
 
     await cfRequest(cleanToken, `/accounts/${cleanAcc}/workers/scripts?per_page=1`);
-    return { success: true, message: 'Connected! Token and Workers account access verified.' };
+    const sub = await getAccountSubdomainSafe(cleanToken, cleanAcc);
+    return {
+      success: true,
+      subdomain: sub.subdomain || '',
+      message: sub.subdomain
+        ? 'Connected! Token, account access, and workers.dev subdomain verified.'
+        : 'Connected! Note: workers.dev subdomain is not configured yet — set it in Create → Subdomain Manager.',
+    };
   } catch (err) {
     const message = String(err?.message || 'Cloudflare authentication failed');
     if (message.includes('10000') || message.toLowerCase().includes('authentication error')) {
       return {
         success: false,
-        message: 'Cloudflare rejected the token (Error 10000). Ensure it has Workers Scripts: Read (and Edit for deploys) scoped to this Account ID. Do not use a Global API Key.',
+        message: 'Cloudflare rejected the token (Error 10000). Ensure it has Workers Scripts: Read & Edit scoped to this Account ID. Do not use a Global API Key.',
       };
     }
     if (message.includes('9106')) {
@@ -50,11 +62,142 @@ export async function getWorkers(token, accountId) {
   }
 }
 
+export async function getWorkersRouteStatuses(token, accountId, workerNames = []) {
+  const names = (Array.isArray(workerNames) ? workerNames : []).filter(Boolean).slice(0, 60);
+  const statuses = {};
+  const batchSize = 6;
+  for (let i = 0; i < names.length; i += batchSize) {
+    const slice = names.slice(i, i + batchSize);
+    const results = await Promise.all(
+      slice.map(async (name) => {
+        const res = await getWorkerRouteStatus(token, accountId, name);
+        return [name, res];
+      })
+    );
+    for (const [name, res] of results) {
+      statuses[name] = res;
+    }
+  }
+  return { success: true, statuses };
+}
+
+export async function enableWorkerRoute(token, accountId, workerName) {
+  try {
+    const cleanName = String(workerName || '').trim();
+    if (!cleanName) return { success: false, message: 'Worker name is required.' };
+    const route = await ensureWorkerRoute(token, accountId, cleanName);
+    if (!route.enabled) {
+      return { success: false, routeEnabled: false, url: route.url, message: route.error };
+    }
+    return {
+      success: true,
+      routeEnabled: true,
+      url: route.url,
+      previewsEnabled: route.previewsEnabled,
+      message: route.alreadyEnabled
+        ? `Route for "${cleanName}" is already enabled. Note: new routes can take 30–60s to propagate globally.`
+        : `Route enabled for "${cleanName}"! Allow 15–60s for global edge propagation.`,
+    };
+  } catch (err) {
+    return { success: false, message: err.message };
+  }
+}
+
+export async function diagnoseWorker(token, accountId, workerName) {
+  const checks = [];
+  try {
+    const acc = await getAccountSubdomainSafe(token, accountId);
+    checks.push({
+      id: 'account-subdomain',
+      label: 'Account workers.dev Subdomain',
+      ok: Boolean(acc.subdomain),
+      detail: acc.subdomain ? `*.${acc.subdomain}.workers.dev` : (acc.error || 'Not configured on this account'),
+    });
+
+    let bundleOk = false;
+    let mainModule = '';
+    try {
+      const bundle = await readWorkerBundle(token, accountId, workerName);
+      bundleOk = bundle.modules.length > 0;
+      mainModule = bundle.metadata?.main_module || bundle.metadata?.body_part || bundle.modules[0]?.name || '';
+      checks.push({
+        id: 'bundle',
+        label: 'Uploaded Script & Modules',
+        ok: bundleOk,
+        detail: bundleOk ? `${bundle.modules.length} module(s) · entry: ${mainModule}` : 'No modules found in script',
+      });
+    } catch (err) {
+      checks.push({ id: 'bundle', label: 'Uploaded Script & Modules', ok: false, detail: err.message });
+    }
+
+    const route = await getWorkerRouteStatus(token, accountId, workerName);
+    checks.push({
+      id: 'route',
+      label: 'Worker Route (workers.dev)',
+      ok: Boolean(route.ok && route.enabled),
+      detail: route.ok
+        ? (route.enabled ? `Enabled${route.previewsEnabled ? ' (previews on)' : ''}` : 'Disabled — causes "There is nothing here yet" 404!')
+        : `Unknown (${route.error || 'permission needed'})`,
+    });
+
+    try {
+      const { data } = await cfRequest(token, `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(workerName)}/deployments`);
+      const list = Array.isArray(data?.result) ? data.result : (Array.isArray(data?.result?.deployments) ? data.result.deployments : []);
+      const latest = list[0];
+      const pct = latest?.versions?.[0]?.percentage;
+      checks.push({
+        id: 'deployment',
+        label: 'Active Deployment',
+        ok: list.length > 0,
+        detail: list.length > 0
+          ? `${list.length} deployment(s) · latest ${pct ?? 100}% traffic`
+          : 'No deployment record found (redeploy script)',
+      });
+    } catch (err) {
+      checks.push({ id: 'deployment', label: 'Active Deployment', ok: true, detail: `Skipped (${err.message})` });
+    }
+
+    const url = acc.subdomain ? `https://${workerName}.${acc.subdomain}.workers.dev/` : '';
+    let isCfPlaceholder = false;
+    if (url) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12000);
+      try {
+        const res = await fetch(`${url}?__probe=${Date.now()}`, { method: 'GET', cache: 'no-store', signal: controller.signal });
+        const text = await res.text();
+        isCfPlaceholder = isCloudflareNotHerePage(text);
+        checks.push({
+          id: 'live',
+          label: 'Live Edge Response',
+          ok: !isCfPlaceholder && res.status < 500,
+          detail: isCfPlaceholder
+            ? 'HTTP 404 — Cloudflare returned "There is nothing here yet" placeholder'
+            : `HTTP ${res.status} ${res.statusText || ''} (${text.length} bytes)`,
+        });
+      } catch (err) {
+        checks.push({ id: 'live', label: 'Live Edge Response', ok: false, detail: err.name === 'AbortError' ? 'Timed out (12s)' : err.message });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    return {
+      success: true,
+      url,
+      routeEnabled: Boolean(route.ok && route.enabled),
+      isCfPlaceholder,
+      checks,
+    };
+  } catch (err) {
+    return { success: false, message: err.message, checks };
+  }
+}
+
 export async function createWorker(token, accountId, name) {
   try {
     const cleanName = String(name || '').trim().toLowerCase();
-    if (!/^[a-z0-9-]{1,63}$/.test(cleanName)) {
-      return { success: false, message: 'Worker name must use lowercase letters, numbers, and hyphens (max 63 chars).' };
+    if (!isValidWorkerName(cleanName)) {
+      return { success: false, message: 'Worker name must start/end with a letter or number and use lowercase letters, numbers, and hyphens (max 63 chars).' };
     }
 
     const starterCode = `export default {
@@ -64,13 +207,17 @@ export async function createWorker(token, accountId, name) {
       JSON.stringify({
         ok: true,
         worker: "${cleanName}",
+        method: request.method,
         path: url.pathname,
         timestamp: new Date().toISOString(),
       }, null, 2),
       {
+        status: 200,
         headers: {
           "content-type": "application/json; charset=utf-8",
           "access-control-allow-origin": "*",
+          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+          "access-control-allow-headers": "*",
         },
       }
     );
@@ -87,15 +234,23 @@ export async function createWorker(token, accountId, name) {
       { preserveBindings: false }
     );
 
-    try {
-      await cfRequest(token, `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(cleanName)}/subdomain`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled: true }),
-      });
-    } catch {}
+    const route = await ensureWorkerRoute(token, accountId, cleanName);
+    if (!route.enabled) {
+      return {
+        success: true,
+        warning: true,
+        routeEnabled: false,
+        url: route.url,
+        message: `Worker "${cleanName}" created, BUT route is NOT live yet: ${route.error}`,
+      };
+    }
 
-    return { success: true, message: `Worker "${cleanName}" created and subdomain enabled.` };
+    return {
+      success: true,
+      routeEnabled: true,
+      url: route.url,
+      message: `Worker "${cleanName}" created & workers.dev route enabled! (First visit may take 15–60s to propagate.)`,
+    };
   } catch (err) {
     return { success: false, message: err.message };
   }
@@ -104,8 +259,8 @@ export async function createWorker(token, accountId, name) {
 export async function cloneWorker(token, accountId, sourceName, targetName) {
   try {
     const cleanTarget = String(targetName || '').trim().toLowerCase();
-    if (!/^[a-z0-9-]{1,63}$/.test(cleanTarget)) {
-      return { success: false, message: 'New Worker name must use lowercase letters, numbers, and hyphens (max 63 chars).' };
+    if (!isValidWorkerName(cleanTarget)) {
+      return { success: false, message: 'New Worker name must start/end with a letter or number and use lowercase letters, numbers, and hyphens (max 63 chars).' };
     }
     if (cleanTarget === sourceName) {
       return { success: false, message: 'Target name must be different from the source Worker.' };
@@ -125,17 +280,22 @@ export async function cloneWorker(token, accountId, sourceName, targetName) {
       preserveBindings: false,
     });
 
-    try {
-      await cfRequest(token, `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(cleanTarget)}/subdomain`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled: true }),
-      });
-    } catch {}
+    const route = await ensureWorkerRoute(token, accountId, cleanTarget);
+    if (!route.enabled) {
+      return {
+        success: true,
+        warning: true,
+        routeEnabled: false,
+        url: route.url,
+        message: `Cloned "${sourceName}" → "${cleanTarget}", BUT route could not be enabled: ${route.error}`,
+      };
+    }
 
     return {
       success: true,
-      message: `Cloned "${sourceName}" → "${cleanTarget}" (${bundle.modules.length} module${bundle.modules.length === 1 ? '' : 's'}).`,
+      routeEnabled: true,
+      url: route.url,
+      message: `Cloned "${sourceName}" → "${cleanTarget}" (${bundle.modules.length} module${bundle.modules.length === 1 ? '' : 's'}) & route enabled!`,
     };
   } catch (err) {
     return { success: false, message: err.message };
@@ -145,7 +305,7 @@ export async function cloneWorker(token, accountId, sourceName, targetName) {
 export async function getWorkerCode(token, accountId, workerName) {
   try {
     const bundle = await readWorkerBundle(token, accountId, workerName);
-    const mainName = bundle.metadata?.main_module || bundle.modules[0]?.name || 'worker.js';
+    const mainName = bundle.metadata?.main_module || bundle.metadata?.body_part || bundle.modules[0]?.name || 'worker.js';
     const mainFile = bundle.modules.find(m => m.name === mainName) || bundle.modules[0];
     if (!mainFile) throw new Error('No code module found for this Worker.');
     const content = Buffer.isBuffer(mainFile.content) ? mainFile.content.toString('utf8') : String(mainFile.content || '');
@@ -162,12 +322,21 @@ export async function getWorkerCode(token, accountId, workerName) {
 
 export async function deployWorker(token, accountId, workerName, code, targetModule) {
   try {
-    const existing = await readWorkerBundle(token, accountId, workerName).catch(() => ({
-      modules: [],
-      metadata: { main_module: targetModule || 'worker.js', compatibility_date: DEFAULT_COMPAT_DATE },
-    }));
+    let existing;
+    try {
+      existing = await readWorkerBundle(token, accountId, workerName);
+    } catch (err) {
+      if (err.status === 404) {
+        existing = {
+          modules: [],
+          metadata: { main_module: targetModule || 'worker.js', compatibility_date: DEFAULT_COMPAT_DATE },
+        };
+      } else {
+        throw new Error(`Could not read existing Worker bundle before deploy: ${err.message}`);
+      }
+    }
 
-    const mainName = targetModule || existing.metadata?.main_module || existing.modules[0]?.name || 'worker.js';
+    const mainName = targetModule || existing.metadata?.main_module || existing.metadata?.body_part || existing.modules[0]?.name || 'worker.js';
     let nextModules = [...existing.modules];
     const idx = nextModules.findIndex(m => m.name === mainName);
     if (idx >= 0) {
@@ -178,10 +347,27 @@ export async function deployWorker(token, accountId, workerName, code, targetMod
 
     await uploadBundle(token, accountId, workerName, nextModules, {
       ...existing.metadata,
-      main_module: mainName,
-    }, { preserveBindings: true });
+      main_module: existing.metadata?.body_part && !existing.metadata?.main_module ? undefined : mainName,
+      body_part: existing.metadata?.body_part && !existing.metadata?.main_module ? mainName : undefined,
+    }, { preserveBindings: existing.modules.length > 0 });
 
-    return { success: true, message: `Deployed "${workerName}" (${mainName}) with bindings preserved.` };
+    const route = await ensureWorkerRoute(token, accountId, workerName);
+    if (!route.enabled) {
+      return {
+        success: true,
+        warning: true,
+        routeEnabled: false,
+        url: route.url,
+        message: `Deployed "${workerName}" (${mainName}), BUT workers.dev route is off: ${route.error}`,
+      };
+    }
+
+    return {
+      success: true,
+      routeEnabled: true,
+      url: route.url,
+      message: `Deployed "${workerName}" (${mainName}) with bindings preserved & route live.`,
+    };
   } catch (err) {
     return { success: false, message: err.message };
   }
@@ -210,8 +396,8 @@ export async function getSubdomain(token, accountId) {
 export async function updateSubdomain(token, accountId, subdomain) {
   try {
     const clean = String(subdomain || '').trim().toLowerCase();
-    if (!/^[a-z0-9-]{1,63}$/.test(clean)) {
-      return { success: false, message: 'Subdomain must use lowercase letters, numbers, and hyphens.' };
+    if (!isValidWorkerName(clean)) {
+      return { success: false, message: 'Subdomain must start/end with a letter or number and use lowercase letters, numbers, and hyphens.' };
     }
     await cfRequest(token, `/accounts/${encodeURIComponent(accountId)}/workers/subdomain`, {
       method: 'PUT',
@@ -291,6 +477,7 @@ export async function testApi(url, method = 'GET', body = '', customHeaders = {}
       time: Date.now() - started,
       contentType: res.headers.get('content-type') || '',
       headers: resHeaders,
+      isCfPlaceholder: isCloudflareNotHerePage(text),
       size: Buffer.byteLength(text, 'utf8'),
       body: text.length > 60000 ? text.slice(0, 60000) + '\n\n[Response preview truncated at 60 KB]' : text,
     };

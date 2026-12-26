@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Icon from './components/Icons';
-import { CodeEditor, ConfirmModal } from './components/UiPrimitives';
+import { CodeEditor, ConfirmModal, DiagnoseModal } from './components/UiPrimitives';
+import { enableWorkerRoute, diagnoseWorker } from './actions';
 import {
   uploadWorkerZip,
   createWorkerProjectFromZip,
@@ -94,6 +95,8 @@ export default function HostingPanel({
   const [deployments, setDeployments] = useState([]);
   const [banner, setBanner] = useState(null);
   const [confirmState, setConfirmState] = useState(null);
+  const [diagData, setDiagData] = useState(null);
+  const [diagBusy, setDiagBusy] = useState(false);
 
   useEffect(() => {
     if (initialWorker && workers.some(w => w.id === initialWorker)) {
@@ -192,7 +195,7 @@ export default function HostingPanel({
       const r = await fn();
       if (!r.success) notify('error', r.message || 'Operation failed');
       else {
-        notify('success', r.message || 'Done');
+        notify(r.warning ? 'warning' : 'success', r.message || 'Done');
         if (afterTab === 'files') await loadFiles(worker);
         if (afterTab === 'env') await loadEnv(worker);
         if (afterTab === 'deploy') await loadDeployments(worker);
@@ -203,6 +206,30 @@ export default function HostingPanel({
       return { success: false };
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleEnableRoute(target = worker) {
+    if (!target) return;
+    setBusy(true);
+    try {
+      const r = await enableWorkerRoute(token, accountId, target);
+      notify(r.success ? 'success' : 'error', r.message);
+      await onRefresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDiagnose(target = worker) {
+    if (!target) return;
+    setDiagBusy(true);
+    setDiagData(null);
+    try {
+      const r = await diagnoseWorker(token, accountId, target);
+      setDiagData(r);
+    } finally {
+      setDiagBusy(false);
     }
   }
 
@@ -221,8 +248,8 @@ export default function HostingPanel({
 
   async function deployNewProject() {
     const clean = projectName.trim().toLowerCase();
-    if (!/^[a-z0-9-]{1,63}$/.test(clean)) {
-      return notify('error', 'Project name must use lowercase letters, numbers, and hyphens (max 63 chars).');
+    if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(clean)) {
+      return notify('error', 'Project name must start/end with a letter or number and use lowercase letters, numbers, and hyphens (max 63 chars).');
     }
     if (!projectZip) return notify('error', 'Choose a project ZIP file first.');
     setBusy(true);
@@ -230,7 +257,7 @@ export default function HostingPanel({
       const base64 = encodeBase64(await projectZip.arrayBuffer());
       const r = await createWorkerProjectFromZip(token, accountId, clean, base64);
       if (r.success) {
-        notify('success', r.message);
+        notify(r.warning ? 'warning' : 'success', r.message);
         setProjectName('');
         setProjectZip(null);
         await onRefresh();
@@ -254,7 +281,7 @@ export default function HostingPanel({
       const base64 = encodeBase64(await updateZip.arrayBuffer());
       const r = await uploadWorkerZip(token, accountId, worker, base64);
       if (r.success) {
-        notify('success', r.message);
+        notify(r.warning ? 'warning' : 'success', r.message);
         setUpdateZip(null);
         setTab('files');
       } else {
@@ -303,6 +330,24 @@ export default function HostingPanel({
               ))}
             </select>
           </div>
+          <button
+            type="button"
+            className="btn ghost align-end"
+            disabled={busy || !worker}
+            onClick={() => handleEnableRoute(worker)}
+            title="Enable workers.dev route for selected Worker"
+          >
+            <Icon n="zap" size={15} />Enable Route
+          </button>
+          <button
+            type="button"
+            className="btn ghost align-end"
+            disabled={busy || !worker}
+            onClick={() => handleDiagnose(worker)}
+            title="Run full live diagnostics"
+          >
+            <Icon n="shield" size={15} />Diagnose
+          </button>
           <button
             type="button"
             className="btn ghost align-end"
@@ -894,6 +939,18 @@ export default function HostingPanel({
         busy={busy}
         onCancel={() => setConfirmState(null)}
         onConfirm={() => confirmState?.onConfirm?.()}
+      />
+
+      <DiagnoseModal
+        data={diagData}
+        workerName={worker}
+        busy={diagBusy}
+        onClose={() => { setDiagData(null); setDiagBusy(false); }}
+        onRetest={() => handleDiagnose(worker)}
+        onEnableRoute={async () => {
+          await handleEnableRoute(worker);
+          await handleDiagnose(worker);
+        }}
       />
     </section>
   );

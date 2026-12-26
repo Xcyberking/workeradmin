@@ -6,6 +6,8 @@ import {
   mimeFor,
   readWorkerBundle,
   uploadBundle,
+  ensureWorkerRoute,
+  isValidWorkerName,
   extractModulesFromZip,
   BINARY_EXT_RE,
   MODULE_EXT_RE,
@@ -24,9 +26,24 @@ export async function uploadWorkerZip(token, accountId, workerName, zipBase64) {
       main_module: mainModule,
     }, { preserveBindings: true });
 
+    const route = await ensureWorkerRoute(token, accountId, workerName);
+    if (!route.enabled) {
+      return {
+        success: true,
+        warning: true,
+        routeEnabled: false,
+        url: route.url,
+        message: `Deployed ${modules.length} file(s) to "${workerName}" (entry: ${mainModule}), BUT route is disabled: ${route.error}`,
+        files: modules.map(m => m.name),
+        mainModule,
+      };
+    }
+
     return {
       success: true,
-      message: `Deployed ${modules.length} file${modules.length === 1 ? '' : 's'} to "${workerName}" (entry: ${mainModule}).`,
+      routeEnabled: true,
+      url: route.url,
+      message: `Deployed ${modules.length} file${modules.length === 1 ? '' : 's'} to "${workerName}" (entry: ${mainModule}) & route live!`,
       files: modules.map(m => m.name),
       mainModule,
     };
@@ -39,15 +56,15 @@ export async function createWorkerProjectFromZip(token, accountId, workerName, z
   try {
     const cleanName = String(workerName || '').trim().toLowerCase();
     if (!token || !accountId) throw new Error('Cloudflare API Token and Account ID are required.');
-    if (!/^[a-z0-9-]{1,63}$/.test(cleanName)) {
-      throw new Error('Project name must use lowercase letters, numbers, and hyphens (max 63 chars).');
+    if (!isValidWorkerName(cleanName)) {
+      throw new Error('Project name must start/end with a letter or number and use lowercase letters, numbers, and hyphens (max 63 chars).');
     }
 
     // Never silently overwrite an existing Worker
     const { data: listData } = await cfRequest(token, `/accounts/${encodeURIComponent(accountId)}/workers/scripts`);
     const existing = Array.isArray(listData?.result) ? listData.result : [];
     if (existing.some(w => w.id === cleanName)) {
-      throw new Error(`Worker "${cleanName}" already exists. Use ZIP Upload to update it or pick a new name.`);
+      throw new Error(`Worker "${cleanName}" already exists. Use Update ZIP to replace it or pick a new name.`);
     }
 
     const { modules, mainModule } = await extractModulesFromZip(zipBase64);
@@ -56,17 +73,24 @@ export async function createWorkerProjectFromZip(token, accountId, workerName, z
       compatibility_date: DEFAULT_COMPAT_DATE,
     }, { preserveBindings: false });
 
-    try {
-      await cfRequest(token, `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(cleanName)}/subdomain`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled: true }),
-      });
-    } catch {}
+    const route = await ensureWorkerRoute(token, accountId, cleanName);
+    if (!route.enabled) {
+      return {
+        success: true,
+        warning: true,
+        routeEnabled: false,
+        url: route.url,
+        message: `Project "${cleanName}" created (${modules.length} files, entry: ${mainModule}), BUT route could not be enabled: ${route.error}`,
+        workerName: cleanName,
+        mainModule,
+      };
+    }
 
     return {
       success: true,
-      message: `Project "${cleanName}" created and deployed (${modules.length} files, entry: ${mainModule}).`,
+      routeEnabled: true,
+      url: route.url,
+      message: `Project "${cleanName}" created & deployed (${modules.length} files, entry: ${mainModule}) — route enabled!`,
       workerName: cleanName,
       mainModule,
     };

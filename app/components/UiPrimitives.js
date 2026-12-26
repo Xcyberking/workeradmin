@@ -19,7 +19,7 @@ export function BrandMark({ size = 'sm' }) {
 
 export function Toast({ status, onClose }) {
   if (!status?.msg) return null;
-  const iconMap = { success: 'check', error: 'warning', info: 'info' };
+  const iconMap = { success: 'check', error: 'warning', warning: 'warning', info: 'info' };
   return (
     <div className={`toast ${status.type || 'info'}`} role="status" aria-live="polite">
       <span className="toast-ico">
@@ -29,6 +29,63 @@ export function Toast({ status, onClose }) {
       <button type="button" className="toast-x" onClick={onClose} aria-label="Dismiss notification">
         <Icon n="x" size={14} />
       </button>
+    </div>
+  );
+}
+
+export function DiagnoseModal({ data, workerName, busy = false, onClose, onEnableRoute, onRetest }) {
+  if (!data && !busy) return null;
+  const needsFix = Boolean(data && (!data.routeEnabled || data.isCfPlaceholder));
+  return (
+    <div className="modal-back" onClick={() => !busy && onClose?.()}>
+      <div className="modal-card modal-wide" role="dialog" aria-modal="true" aria-label="Worker Diagnostics" onClick={e => e.stopPropagation()}>
+        <div className="modal-head">
+          <div className={`modal-icon ${needsFix ? 'warn' : ''}`}>
+            <Icon n={busy ? 'refresh' : (needsFix ? 'warning' : 'check')} size={20} className={busy ? 'spin' : ''} />
+          </div>
+          <div>
+            <h3>Worker Diagnostics</h3>
+            <p className="modal-sub">Health check for <code>{workerName}</code></p>
+          </div>
+        </div>
+
+        {busy && !data ? (
+          <div className="empty-sm">Running Cloudflare route &amp; edge probe…</div>
+        ) : (
+          <div className="diag-list">
+            {(data?.checks || []).map(c => (
+              <div className={`diag-item ${c.ok ? 'ok' : 'fail'}`} key={c.id}>
+                <span className="diag-ico"><Icon n={c.ok ? 'check' : 'x'} size={13} /></span>
+                <div>
+                  <b>{c.label}</b>
+                  <small>{c.detail}</small>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {data?.isCfPlaceholder && (
+          <div className="info-note warn-note">
+            <Icon n="warning" size={14} />
+            <span>Cloudflare is serving the &ldquo;There is nothing here yet&rdquo; placeholder. Click <b>Enable Route</b> below and wait 15–60 seconds for edge propagation.</span>
+          </div>
+        )}
+
+        <div className="modal-actions">
+          <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>Close</button>
+          {onRetest && (
+            <button type="button" className="btn ghost" disabled={busy} onClick={onRetest}>
+              <Icon n="refresh" size={14} className={busy ? 'spin' : ''} />Re-check
+            </button>
+          )}
+          {needsFix && onEnableRoute && (
+            <button type="button" className="btn" disabled={busy} onClick={onEnableRoute}>
+              <Icon n="zap" size={14} />Enable Route
+            </button>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -75,7 +132,7 @@ export function CloneModal({ sourceName, defaultCategory = 'api', busy = false, 
   if (!sourceName) return null;
 
   const clean = targetName.trim().toLowerCase();
-  const valid = /^[a-z0-9-]{1,63}$/.test(clean) && clean !== sourceName;
+  const valid = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(clean) && clean !== sourceName;
 
   return (
     <div className="modal-back" onClick={() => !busy && onCancel?.()}>

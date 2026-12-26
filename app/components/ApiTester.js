@@ -12,7 +12,12 @@ const fmtSize = (n) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).to
 const prettyBody = (text) => { try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; } };
 const methodClass = (m) => `m-badge m-${String(m || 'GET').toLowerCase()}`;
 
-export default function ApiTester({ initialBase = '', workers = [], subdomain = '', onCopy, onNotify }) {
+const isCfNotHere = (text) => {
+  const s = String(text || '');
+  return s.includes('There is nothing here yet') && (s.includes('workers.cloudflare.com') || s.includes('<title>Page not found</title>'));
+};
+
+export default function ApiTester({ initialBase = '', workers = [], subdomain = '', onCopy, onNotify, onFixRoute }) {
   const [baseUrl, setBaseUrl] = useState(initialBase || DEFAULT_BASE);
   const [method, setMethod] = useState('GET');
   const [reqTab, setReqTab] = useState('params');
@@ -134,6 +139,7 @@ export default function ApiTester({ initialBase = '', workers = [], subdomain = 
         headers: resHeaders,
         size: new Blob([text]).size,
         via: 'Direct',
+        isCfPlaceholder: isCfNotHere(text),
         body: text.length > 60000 ? text.slice(0, 60000) + '\n\n[Truncated at 60 KB]' : text,
       };
     } catch {
@@ -148,6 +154,7 @@ export default function ApiTester({ initialBase = '', workers = [], subdomain = 
             headers: proxied.headers || {},
             size: proxied.size,
             via: 'Edge Proxy',
+            isCfPlaceholder: Boolean(proxied.isCfPlaceholder || isCfNotHere(proxied.body)),
             body: proxied.body,
           }
         : { error: proxied.message || 'Request failed.' };
@@ -493,6 +500,36 @@ export default function ApiTester({ initialBase = '', workers = [], subdomain = 
                 <span>{fmtSize(result.size)}</span>
                 <span>{(result.contentType || '').split(';')[0] || 'text'}</span>
               </div>
+            </div>
+          )}
+
+          {result.isCfPlaceholder && (
+            <div className="inline-banner warning">
+              <Icon n="warning" size={16} />
+              <span>
+                <b>Cloudflare &ldquo;There is nothing here yet&rdquo; detected!</b> Either this Worker&rsquo;s <code>workers.dev</code> route is disabled, the account subdomain isn&rsquo;t initialized, or the new route is still propagating (15–60s).
+              </span>
+              {onFixRoute && (() => {
+                let matchWorker = '';
+                try {
+                  const host = new URL(baseUrl.trim()).hostname;
+                  if (subdomain && host.endsWith(`.${subdomain}.workers.dev`)) {
+                    matchWorker = host.slice(0, -(subdomain.length + 13));
+                  }
+                } catch {}
+                return matchWorker ? (
+                  <button
+                    type="button"
+                    className="btn xs"
+                    onClick={async () => {
+                      const ok = await onFixRoute(matchWorker);
+                      if (ok) setTimeout(() => runTest(), 1200);
+                    }}
+                  >
+                    <Icon n="zap" size={12} />Enable Route &amp; Retry
+                  </button>
+                ) : null;
+              })()}
             </div>
           )}
 

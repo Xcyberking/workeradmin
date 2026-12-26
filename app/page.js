@@ -9,12 +9,16 @@ import {
   Toast,
   ConfirmModal,
   CloneModal,
+  DiagnoseModal,
   ThemeSheet,
   CodeEditor,
 } from './components/UiPrimitives';
 import {
   verifyToken,
   getWorkers,
+  getWorkersRouteStatuses,
+  enableWorkerRoute,
+  diagnoseWorker,
   createWorker,
   cloneWorker,
   getWorkerCode,
@@ -98,6 +102,13 @@ export default function Home() {
   const [cloneSource, setCloneSource] = useState('');
   const [cloning, setCloning] = useState(false);
   const [confirmState, setConfirmState] = useState(null);
+
+  // Live Route Status & Diagnostics
+  const [routeStatuses, setRouteStatuses] = useState({});
+  const [fixingAll, setFixingAll] = useState(false);
+  const [diagWorker, setDiagWorker] = useState('');
+  const [diagData, setDiagData] = useState(null);
+  const [diagBusy, setDiagBusy] = useState(false);
 
   useEffect(() => {
     try {
@@ -191,6 +202,7 @@ export default function Home() {
     setToken('');
     setAccountId('');
     setWorkers([]);
+    setRouteStatuses({});
     setSubdomain('');
     setCategories({});
     setEditingWorker(null);
@@ -205,10 +217,64 @@ export default function Home() {
       getWorkers(tk, acc),
       getSubdomain(tk, acc),
     ]);
-    if (result.success) setWorkers(result.data || []);
+    const list = result.success ? (result.data || []) : [];
+    if (result.success) setWorkers(list);
     else notify('error', result.message);
     if (domain.success) setSubdomain(domain.data || '');
     setSyncing(false);
+
+    // Fetch route enabled status in background for live badges
+    if (list.length) {
+      const r = await getWorkersRouteStatuses(tk, acc, list.map(w => w.id));
+      if (r.success) setRouteStatuses(r.statuses || {});
+    } else {
+      setRouteStatuses({});
+    }
+  };
+
+  const handleEnableRoute = async (name) => {
+    if (!name) return false;
+    notify('info', `Enabling workers.dev route for ${name}…`);
+    const r = await enableWorkerRoute(token, accountId, name);
+    if (r.success) {
+      setRouteStatuses(prev => ({ ...prev, [name]: { ok: true, enabled: true, previewsEnabled: r.previewsEnabled } }));
+      notify('success', r.message);
+      return true;
+    }
+    notify('error', r.message);
+    return false;
+  };
+
+  const handleFixAllRoutes = async () => {
+    const disabled = workers.filter(w => routeStatuses[w.id]?.ok && !routeStatuses[w.id]?.enabled);
+    if (!disabled.length) return;
+    setFixingAll(true);
+    let fixed = 0;
+    let lastErr = '';
+    for (const w of disabled) {
+      const r = await enableWorkerRoute(token, accountId, w.id);
+      if (r.success) {
+        fixed++;
+        setRouteStatuses(prev => ({ ...prev, [w.id]: { ok: true, enabled: true, previewsEnabled: r.previewsEnabled } }));
+      } else {
+        lastErr = r.message;
+      }
+    }
+    setFixingAll(false);
+    if (fixed === disabled.length) {
+      notify('success', `Enabled routes for all ${fixed} Worker(s)! Allow 15–60s for propagation.`);
+    } else {
+      notify('warning', `Enabled ${fixed}/${disabled.length} route(s). Error: ${lastErr}`);
+    }
+  };
+
+  const handleDiagnose = async (name) => {
+    setDiagWorker(name);
+    setDiagBusy(true);
+    setDiagData(null);
+    const r = await diagnoseWorker(token, accountId, name);
+    setDiagData(r);
+    setDiagBusy(false);
   };
 
   const setWorkerCategory = (name, category) => {
@@ -219,15 +285,15 @@ export default function Home() {
 
   const handleCreateWorker = async () => {
     const clean = newWorkerName.trim().toLowerCase();
-    if (!/^[a-z0-9-]{1,63}$/.test(clean)) {
-      return notify('error', 'Worker name must use lowercase letters, numbers, and hyphens.');
+    if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(clean)) {
+      return notify('error', 'Worker name must start/end with a letter or number and use lowercase letters, numbers, and hyphens (max 63 chars).');
     }
     setLoading(true);
     const result = await createWorker(token, accountId, clean);
     if (result.success) {
       setWorkerCategory(clean, newCategory);
       setNewWorkerName('');
-      notify('success', result.message);
+      notify(result.warning ? 'warning' : 'success', result.message);
       await loadData();
       setActiveTab('all');
     } else {
@@ -242,7 +308,7 @@ export default function Home() {
     if (res.success) {
       setWorkerCategory(targetName, category);
       setCloneSource('');
-      notify('success', res.message);
+      notify(res.warning ? 'warning' : 'success', res.message);
       await loadData();
     } else {
       notify('error', res.message);
@@ -270,7 +336,7 @@ export default function Home() {
     const result = await deployWorker(token, accountId, editingWorker, code, editingModule);
     if (result.success) {
       setOriginalCode(code);
-      notify('success', result.message);
+      notify(result.warning ? 'warning' : 'success', result.message);
       await loadData();
     } else {
       notify('error', result.message);
@@ -376,6 +442,11 @@ export default function Home() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workers, categories, activeTab, search, sortBy, subdomain]);
+
+  const disabledRouteCount = useMemo(
+    () => workers.filter(w => routeStatuses[w.id]?.ok && !routeStatuses[w.id]?.enabled).length,
+    [workers, routeStatuses]
+  );
 
   const showLogin = !isConnected && !guest;
 
@@ -664,6 +735,7 @@ export default function Home() {
               subdomain={subdomain}
               onCopy={copyText}
               onNotify={notify}
+              onFixRoute={isConnected ? handleEnableRoute : undefined}
             />
           ) : activeTab === 'create' ? (
             <div className="split-grid">
@@ -733,6 +805,25 @@ export default function Home() {
             </div>
           ) : (
             <>
+              {/* Route / Subdomain Health Warnings */}
+              {!subdomain && (
+                <div className="inline-banner warning">
+                  <Icon n="warning" size={16} />
+                  <span><b>No workers.dev subdomain configured.</b> New APIs will show Cloudflare &ldquo;There is nothing here yet&rdquo; until you set a subdomain in Subdomain Manager.</span>
+                  <button type="button" className="btn xs" onClick={() => navigateTo('create')}>Setup Now</button>
+                </div>
+              )}
+              {subdomain && disabledRouteCount > 0 && (
+                <div className="inline-banner warning">
+                  <Icon n="warning" size={16} />
+                  <span><b>{disabledRouteCount} Worker{disabledRouteCount === 1 ? '' : 's'} have disabled routes</b> (causes Cloudflare &ldquo;There is nothing here yet&rdquo; 404).</span>
+                  <button type="button" className="btn xs" disabled={fixingAll} onClick={handleFixAllRoutes}>
+                    <Icon n={fixingAll ? 'refresh' : 'zap'} size={13} className={fixingAll ? 'spin' : ''} />
+                    {fixingAll ? 'Enabling…' : 'Fix All Routes'}
+                  </button>
+                </div>
+              )}
+
               {/* Overview KPI Strip */}
               {activeTab === 'all' && (
                 <>
@@ -863,14 +954,21 @@ export default function Home() {
                       const url = workerUrl(worker.id);
                       const revealed = Boolean(revealedUrls[worker.id]);
                       const cat = categories[worker.id] || 'other';
+                      const rStatus = routeStatuses[worker.id];
+                      const routeOff = Boolean(rStatus?.ok && !rStatus?.enabled);
+                      const routeLive = Boolean(rStatus?.ok && rStatus?.enabled);
                       return (
-                        <article key={worker.id} className="worker-card">
+                        <article key={worker.id} className={`worker-card${routeOff ? ' route-off-card' : ''}`}>
                           <div className="wc-top">
                             <div className="wc-title">
                               <span className="wc-ico"><Icon n="zap" size={15} /></span>
                               <div>
                                 <h4>{worker.id}</h4>
-                                <small>Updated {fmtDateShort(worker.modified_on)}</small>
+                                <small>
+                                  Updated {fmtDateShort(worker.modified_on)}
+                                  {routeLive && <span className="route-badge live">Live</span>}
+                                  {routeOff && <span className="route-badge off">Route Off</span>}
+                                </small>
                               </div>
                             </div>
                             <select
@@ -918,6 +1016,11 @@ export default function Home() {
                           </div>
 
                           <div className="wc-actions">
+                            {routeOff && (
+                              <button type="button" className="btn xs warn-btn" onClick={() => handleEnableRoute(worker.id)}>
+                                <Icon n="zap" size={13} />Enable Route
+                              </button>
+                            )}
                             <button type="button" className="btn xs" onClick={() => openTesterFor(worker.id)}>
                               <Icon n="flask" size={13} />Test
                             </button>
@@ -929,6 +1032,9 @@ export default function Home() {
                             </button>
                             <button type="button" className="btn xs ghost" onClick={() => openHostingFor(worker.id)} title="Manage files, ENV & deployments">
                               <Icon n="server" size={13} />Host
+                            </button>
+                            <button type="button" className="btn xs ghost" onClick={() => handleDiagnose(worker.id)} title="Diagnose route & live edge">
+                              <Icon n="shield" size={13} />
                             </button>
                             <button type="button" className="btn xs ghost" onClick={() => handleDownload(worker.id)} title="Download source">
                               <Icon n="download" size={13} />
@@ -1076,6 +1182,19 @@ export default function Home() {
         busy={confirmState?.busy}
         onCancel={() => !confirmState?.busy && setConfirmState(null)}
         onConfirm={() => confirmState?.onConfirm?.()}
+      />
+
+      <DiagnoseModal
+        data={diagData}
+        workerName={diagWorker}
+        busy={diagBusy}
+        onClose={() => { setDiagWorker(''); setDiagData(null); setDiagBusy(false); }}
+        onRetest={() => diagWorker && handleDiagnose(diagWorker)}
+        onEnableRoute={async () => {
+          if (!diagWorker) return;
+          await handleEnableRoute(diagWorker);
+          await handleDiagnose(diagWorker);
+        }}
       />
     </div>
   );
