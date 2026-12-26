@@ -157,8 +157,26 @@ export async function diagnoseWorker(token, accountId, workerName) {
       checks.push({ id: 'deployment', label: 'Active Deployment', ok: true, detail: `Skipped (${err.message})` });
     }
 
-    const url = acc.subdomain ? `https://${workerName}.${acc.subdomain}.workers.dev/` : '';
+    let url = acc.subdomain ? `https://${workerName}.${acc.subdomain}.workers.dev/` : '';
     let isCfPlaceholder = false;
+    let bindingsInfo = { plain: 0, secrets: 0, other: 0 };
+    try {
+      const [{ data: settingsData }, { data: secretsData }] = await Promise.all([
+        cfRequest(token, `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(workerName)}/settings`),
+        cfRequest(token, `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(workerName)}/secrets`).catch(() => ({ data: { result: [] } })),
+      ]);
+      const allBindings = settingsData?.result?.settings?.bindings || settingsData?.result?.bindings || [];
+      bindingsInfo.plain = allBindings.filter(b => b.type === 'plain_text').length;
+      bindingsInfo.other = allBindings.filter(b => b.type !== 'plain_text' && b.type !== 'secret_text').length;
+      bindingsInfo.secrets = Array.isArray(secretsData?.result) ? secretsData.result.length : 0;
+      checks.push({
+        id: 'bindings',
+        label: 'ENV Variables & Secrets',
+        ok: true,
+        detail: `${bindingsInfo.plain} ENV · ${bindingsInfo.secrets} secret(s) · ${bindingsInfo.other} other binding(s)`,
+      });
+    } catch {}
+
     if (url) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 12000);
@@ -166,13 +184,17 @@ export async function diagnoseWorker(token, accountId, workerName) {
         const res = await fetch(`${url}?__probe=${Date.now()}`, { method: 'GET', cache: 'no-store', signal: controller.signal });
         const text = await res.text();
         isCfPlaceholder = isCloudflareNotHerePage(text);
+        const snippet = text.replace(/\s+/g, ' ').trim().slice(0, 180);
+        const isBadGateway = [502, 503, 504].includes(res.status);
         checks.push({
           id: 'live',
           label: 'Live Edge Response',
           ok: !isCfPlaceholder && res.status < 500,
           detail: isCfPlaceholder
             ? 'HTTP 404 — Cloudflare returned "There is nothing here yet" placeholder'
-            : `HTTP ${res.status} ${res.statusText || ''} (${text.length} bytes)`,
+            : isBadGateway
+              ? `HTTP ${res.status} Bad Gateway — Worker ran, but its upstream fetch/origin failed or returned ${res.status}. ${snippet ? `Body: ${snippet}` : ''}`
+              : `HTTP ${res.status} ${res.statusText || ''} (${text.length} bytes)${snippet && res.status >= 400 ? ` · ${snippet}` : ''}`,
         });
       } catch (err) {
         checks.push({ id: 'live', label: 'Live Edge Response', ok: false, detail: err.name === 'AbortError' ? 'Timed out (12s)' : err.message });
@@ -256,7 +278,7 @@ export async function createWorker(token, accountId, name) {
   }
 }
 
-export async function cloneWorker(token, accountId, sourceName, targetName) {
+export async function cloneWorker(token, accountId, sourceName, targetName, copyEnv = true) {
   try {
     const cleanTarget = String(targetName || '').trim().toLowerCase();
     if (!isValidWorkerName(cleanTarget)) {
@@ -280,14 +302,49 @@ export async function cloneWorker(token, accountId, sourceName, targetName) {
       preserveBindings: false,
     });
 
+    // Copy plain-text ENV variables & detect uncopyable secrets/bindings (prevents 502/500 on clone)
+    let copiedEnvCount = 0;
+    let secretNames = [];
+    let otherBindingNames = [];
+    try {
+      const [{ data: settingsData }, { data: secretsData }] = await Promise.all([
+        cfRequest(token, `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(sourceName)}/settings`),
+        cfRequest(token, `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(sourceName)}/secrets`).catch(() => ({ data: { result: [] } })),
+      ]);
+      const sourceBindings = settingsData?.result?.settings?.bindings || settingsData?.result?.bindings || [];
+      const plainVars = sourceBindings
+        .filter(b => b.type === 'plain_text' && b.name)
+        .map(b => ({ type: 'plain_text', name: b.name, text: b.text || '' }));
+      otherBindingNames = sourceBindings
+        .filter(b => b.type !== 'plain_text' && b.type !== 'secret_text' && b.name)
+        .map(b => `${b.name} (${b.type})`);
+      secretNames = Array.isArray(secretsData?.result) ? secretsData.result.map(s => s.name).filter(Boolean) : [];
+
+      if (copyEnv && plainVars.length > 0) {
+        const form = new FormData();
+        form.append('settings', new Blob([JSON.stringify({ bindings: plainVars })], { type: 'application/json' }), 'settings.json');
+        await cfRequest(token, `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(cleanTarget)}/settings`, {
+          method: 'PATCH',
+          body: form,
+        });
+        copiedEnvCount = plainVars.length;
+      }
+    } catch {}
+
     const route = await ensureWorkerRoute(token, accountId, cleanTarget);
-    if (!route.enabled) {
+    const warnings = [];
+    if (!route.enabled) warnings.push(`Route off: ${route.error}`);
+    if (secretNames.length) warnings.push(`Add secrets manually (not copied): ${secretNames.join(', ')}`);
+    if (otherBindingNames.length) warnings.push(`Re-attach bindings: ${otherBindingNames.join(', ')}`);
+
+    const summary = `Cloned "${sourceName}" → "${cleanTarget}" (${bundle.modules.length} module${bundle.modules.length === 1 ? '' : 's'}${copiedEnvCount ? `, ${copiedEnvCount} ENV copied` : ''})`;
+    if (warnings.length) {
       return {
         success: true,
         warning: true,
-        routeEnabled: false,
+        routeEnabled: route.enabled,
         url: route.url,
-        message: `Cloned "${sourceName}" → "${cleanTarget}", BUT route could not be enabled: ${route.error}`,
+        message: `${summary}. Note: ${warnings.join(' · ')}`,
       };
     }
 
@@ -295,7 +352,7 @@ export async function cloneWorker(token, accountId, sourceName, targetName) {
       success: true,
       routeEnabled: true,
       url: route.url,
-      message: `Cloned "${sourceName}" → "${cleanTarget}" (${bundle.modules.length} module${bundle.modules.length === 1 ? '' : 's'}) & route enabled!`,
+      message: `${summary} & route enabled!`,
     };
   } catch (err) {
     return { success: false, message: err.message };
@@ -458,14 +515,27 @@ export async function testApi(url, method = 'GET', body = '', customHeaders = {}
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
   try {
-    const res = await fetch(u.toString(), {
-      method: verb,
-      headers: safeHeaders,
-      body: hasBody ? body : undefined,
-      signal: controller.signal,
-      redirect: 'manual',
-      cache: 'no-store',
-    });
+    let currentUrl = u;
+    let res;
+    for (let hops = 0; hops < 4; hops++) {
+      res = await fetch(currentUrl.toString(), {
+        method: hops === 0 ? verb : 'GET',
+        headers: hops === 0 ? safeHeaders : {},
+        body: hops === 0 && hasBody ? body : undefined,
+        signal: controller.signal,
+        redirect: 'manual',
+        cache: 'no-store',
+      });
+      if ([301, 302, 303, 307, 308].includes(res.status)) {
+        const loc = res.headers.get('location');
+        if (!loc) break;
+        const nextUrl = new URL(loc, currentUrl);
+        if (!['https:', 'http:'].includes(nextUrl.protocol) || isBlockedHost(nextUrl.hostname)) break;
+        currentUrl = nextUrl;
+        continue;
+      }
+      break;
+    }
     const text = verb === 'HEAD' ? '' : await res.text();
     const resHeaders = {};
     res.headers.forEach((value, key) => { resHeaders[key] = value; });

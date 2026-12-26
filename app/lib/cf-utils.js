@@ -273,9 +273,12 @@ export async function uploadBundle(token, accountId, workerName, modules, metada
       : file.content instanceof Uint8Array
         ? file.content
         : String(file.content ?? '');
+    const isJs = JS_EXT_RE.test(file.name);
     const fileMime = useServiceWorker && file.name === mainModule
       ? 'application/javascript'
-      : (file.contentType || mimeFor(file.name));
+      : isJs
+        ? 'application/javascript+module'
+        : mimeFor(file.name);
     form.append(
       file.name,
       new Blob([payload], { type: fileMime }),

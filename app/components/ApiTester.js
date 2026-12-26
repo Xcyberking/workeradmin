@@ -17,12 +17,26 @@ const isCfNotHere = (text) => {
   return s.includes('There is nothing here yet') && (s.includes('workers.cloudflare.com') || s.includes('<title>Page not found</title>'));
 };
 
-export default function ApiTester({ initialBase = '', workers = [], subdomain = '', onCopy, onNotify, onFixRoute }) {
+export default function ApiTester({
+  initialBase = '',
+  workers = [],
+  subdomain = '',
+  onCopy,
+  onNotify,
+  onFixRoute,
+  onDiagnose,
+  onOpenCode,
+  onOpenEnv,
+}) {
   const [baseUrl, setBaseUrl] = useState(initialBase || DEFAULT_BASE);
   const [method, setMethod] = useState('GET');
   const [reqTab, setReqTab] = useState('params');
   const [resTab, setResTab] = useState('pretty');
-  const [params, setParams] = useState([{ id: 1, key: 'q', value: '', enabled: true }]);
+  const [params, setParams] = useState(
+    initialBase && initialBase !== DEFAULT_BASE
+      ? [{ id: 1, key: '', value: '', enabled: true }]
+      : [{ id: 1, key: 'q', value: '', enabled: true }]
+  );
   const [headers, setHeaders] = useState([{ id: 1, key: '', value: '', enabled: true }]);
   const [body, setBody] = useState('');
   const [showBase, setShowBase] = useState(false);
@@ -35,6 +49,11 @@ export default function ApiTester({ initialBase = '', workers = [], subdomain = 
   useEffect(() => {
     if (initialBase) {
       setBaseUrl(initialBase);
+      // Clear stale empty ?q= when switching to a custom Worker URL
+      if (initialBase !== DEFAULT_BASE) {
+        setParams([{ id: 1, key: '', value: '', enabled: true }]);
+        setNextId(2);
+      }
       setResult(null);
     }
   }, [initialBase]);
@@ -92,7 +111,18 @@ export default function ApiTester({ initialBase = '', workers = [], subdomain = 
     });
   };
 
-  const runTest = async () => {
+  const matchedWorker = useMemo(() => {
+    try {
+      const host = new URL(baseUrl.trim()).hostname;
+      if (subdomain && host.endsWith(`.${subdomain}.workers.dev`)) {
+        return host.slice(0, -(subdomain.length + 13));
+      }
+    } catch {}
+    return '';
+  }, [baseUrl, subdomain]);
+
+  const runTest = async (opts = {}) => {
+    const forceProxy = Boolean(opts?.forceProxy);
     if (!builtUrl) {
       setResult({ error: 'Enter a valid HTTP or HTTPS base URL (for example https://example.workers.dev/).' });
       return;
@@ -117,32 +147,38 @@ export default function ApiTester({ initialBase = '', workers = [], subdomain = 
 
     const started = performance.now();
     let nextResult;
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 20000);
-      const response = await fetch(parsed.toString(), {
-        method,
-        headers: reqHeaders,
-        body: hasBody ? body : undefined,
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
-      const text = method === 'HEAD' ? '' : await response.text();
-      const resHeaders = {};
-      response.headers.forEach((v, k) => { resHeaders[k] = v; });
-      nextResult = {
-        status: response.status,
-        statusText: response.statusText || '',
-        ok: response.ok,
-        time: Math.round(performance.now() - started),
-        contentType: response.headers.get('content-type') || 'unknown',
-        headers: resHeaders,
-        size: new Blob([text]).size,
-        via: 'Direct',
-        isCfPlaceholder: isCfNotHere(text),
-        body: text.length > 60000 ? text.slice(0, 60000) + '\n\n[Truncated at 60 KB]' : text,
-      };
-    } catch {
+    if (!forceProxy) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 20000);
+        const response = await fetch(parsed.toString(), {
+          method,
+          headers: reqHeaders,
+          body: hasBody ? body : undefined,
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        const text = method === 'HEAD' ? '' : await response.text();
+        const resHeaders = {};
+        response.headers.forEach((v, k) => { resHeaders[k] = v; });
+        nextResult = {
+          status: response.status,
+          statusText: response.statusText || '',
+          ok: response.ok,
+          time: Math.round(performance.now() - started),
+          contentType: response.headers.get('content-type') || 'unknown',
+          headers: resHeaders,
+          size: new Blob([text]).size,
+          via: 'Direct',
+          isCfPlaceholder: isCfNotHere(text),
+          body: text.length > 60000 ? text.slice(0, 60000) + '\n\n[Truncated at 60 KB]' : text,
+        };
+      } catch {
+        nextResult = null;
+      }
+    }
+
+    if (!nextResult) {
       const proxied = await testApi(parsed.toString(), method, body, reqHeaders);
       nextResult = proxied.success
         ? {
@@ -258,6 +294,8 @@ export default function ApiTester({ initialBase = '', workers = [], subdomain = 
             onChange={e => {
               if (!e.target.value) return;
               setBaseUrl(`https://${e.target.value}.${subdomain}.workers.dev/`);
+              setParams([{ id: 1, key: '', value: '', enabled: true }]);
+              setNextId(2);
               setResult(null);
             }}
           >
@@ -320,7 +358,7 @@ export default function ApiTester({ initialBase = '', workers = [], subdomain = 
           </button>
         </div>
 
-        <button type="button" className="btn send-btn" onClick={runTest} disabled={loading}>
+        <button type="button" className="btn send-btn" onClick={() => runTest()} disabled={loading}>
           <Icon n={loading ? 'refresh' : 'send'} size={15} className={loading ? 'spin' : ''} />
           <span>{loading ? 'Sending…' : 'Send'}</span>
         </button>
@@ -509,27 +547,55 @@ export default function ApiTester({ initialBase = '', workers = [], subdomain = 
               <span>
                 <b>Cloudflare &ldquo;There is nothing here yet&rdquo; detected!</b> Either this Worker&rsquo;s <code>workers.dev</code> route is disabled, the account subdomain isn&rsquo;t initialized, or the new route is still propagating (15–60s).
               </span>
-              {onFixRoute && (() => {
-                let matchWorker = '';
-                try {
-                  const host = new URL(baseUrl.trim()).hostname;
-                  if (subdomain && host.endsWith(`.${subdomain}.workers.dev`)) {
-                    matchWorker = host.slice(0, -(subdomain.length + 13));
-                  }
-                } catch {}
-                return matchWorker ? (
-                  <button
-                    type="button"
-                    className="btn xs"
-                    onClick={async () => {
-                      const ok = await onFixRoute(matchWorker);
-                      if (ok) setTimeout(() => runTest(), 1200);
-                    }}
-                  >
-                    <Icon n="zap" size={12} />Enable Route &amp; Retry
+              {onFixRoute && matchedWorker && (
+                <button
+                  type="button"
+                  className="btn xs"
+                  onClick={async () => {
+                    const ok = await onFixRoute(matchedWorker);
+                    if (ok) setTimeout(() => runTest(), 1200);
+                  }}
+                >
+                  <Icon n="zap" size={12} />Enable Route &amp; Retry
+                </button>
+              )}
+            </div>
+          )}
+
+          {!result.error && [500, 502, 503, 504].includes(result.status) && !result.isCfPlaceholder && (
+            <div className="inline-banner warning">
+              <Icon n="warning" size={16} />
+              <span>
+                <b>HTTP {result.status} {result.status === 502 ? 'Bad Gateway' : result.status === 504 ? 'Gateway Timeout' : 'Server Error'}:</b>{' '}
+                {result.status === 502
+                  ? 'Your Worker route IS live, but the Worker’s own upstream fetch()/origin returned 502 or failed. Check the response body below, verify upstream URL/API keys & ENV/Secrets.'
+                  : 'The target Worker or its upstream origin returned a server error. Inspect the response body and Worker logs.'}
+              </span>
+              <div className="row-btns">
+                <button type="button" className="btn xs" onClick={() => runTest()}>
+                  <Icon n="refresh" size={12} />Retry
+                </button>
+                {result.via !== 'Edge Proxy' && (
+                  <button type="button" className="btn xs ghost" onClick={() => runTest({ forceProxy: true })}>
+                    <Icon n="globe" size={12} />Try Edge Proxy
                   </button>
-                ) : null;
-              })()}
+                )}
+                {matchedWorker && onDiagnose && (
+                  <button type="button" className="btn xs ghost" onClick={() => onDiagnose(matchedWorker)}>
+                    <Icon n="shield" size={12} />Diagnose
+                  </button>
+                )}
+                {matchedWorker && onOpenEnv && (
+                  <button type="button" className="btn xs ghost" onClick={() => onOpenEnv(matchedWorker)}>
+                    <Icon n="key" size={12} />ENV / Secrets
+                  </button>
+                )}
+                {matchedWorker && onOpenCode && (
+                  <button type="button" className="btn xs ghost" onClick={() => onOpenCode(matchedWorker)}>
+                    <Icon n="code" size={12} />Edit Code
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
@@ -544,7 +610,11 @@ export default function ApiTester({ initialBase = '', workers = [], subdomain = 
                   </button>
                 </div>
                 <div className="res-actions">
-                  <button type="button" className="mini-btn" onClick={() => onCopy?.(prettyBody(result.body), 'Response copied!')}>
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    onClick={() => onCopy?.(resTab === 'raw' ? result.body : prettyBody(result.body), 'Response copied!')}
+                  >
                     <Icon n="copy" size={12} />Copy
                   </button>
                   <button type="button" className="mini-btn" onClick={downloadResponse}>
