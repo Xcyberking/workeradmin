@@ -21,8 +21,21 @@ export async function verifyToken(token, accountId) {
       return { success: false, message: 'Account ID must be a 32-character hexadecimal Cloudflare Account ID.' };
     }
 
-    const { data: verified } = await cfRequest(cleanToken, '/user/tokens/verify');
-    if (verified?.result?.status !== 'active') {
+    // Support both User API Tokens (/user/tokens/verify) and Account-owned API Tokens (/accounts/:id/tokens/verify)
+    let tokenActive = false;
+    try {
+      const { data: verified } = await cfRequest(cleanToken, '/user/tokens/verify');
+      tokenActive = verified?.result?.status === 'active';
+    } catch {
+      try {
+        const { data: accVerified } = await cfRequest(cleanToken, `/accounts/${cleanAcc}/tokens/verify`);
+        tokenActive = accVerified?.result?.status === 'active';
+      } catch {
+        // Fallback: verify directly against the Workers scripts endpoint below
+        tokenActive = true;
+      }
+    }
+    if (!tokenActive) {
       return { success: false, message: 'This API Token is not active. Generate a new scoped token and try again.' };
     }
 
@@ -181,7 +194,17 @@ export async function createWorker(token, accountId, name) {
       return { success: false, message: 'Worker name must start/end with a letter or number and use lowercase letters, numbers, and hyphens (max 63 chars).' };
     }
 
-    const helloCode = `export default { async fetch(request) { return new Response("Hello from ${cleanName}!"); } };`;
+    const helloCode = `export default {
+  async fetch(request) {
+    return new Response("Hello from ${cleanName}!", {
+      status: 200,
+      headers: {
+        "content-type": "text/plain; charset=utf-8",
+        "access-control-allow-origin": "*",
+      },
+    });
+  },
+};`;
 
     await uploadBundle(
       token,
@@ -333,12 +356,9 @@ export async function deleteWorker(token, accountId, workerName) {
 }
 
 export async function getSubdomain(token, accountId) {
-  try {
-    const { data } = await cfRequest(token, `/accounts/${encodeURIComponent(accountId)}/workers/subdomain`);
-    return { success: true, data: data?.result?.subdomain || '' };
-  } catch (err) {
-    return { success: false, message: err.message };
-  }
+  const res = await getAccountSubdomainSafe(token, accountId);
+  if (res.ok) return { success: true, data: res.subdomain };
+  return { success: false, message: res.error };
 }
 
 export async function updateSubdomain(token, accountId, subdomain) {
@@ -397,8 +417,15 @@ export async function testApi(url, method = 'GET', body = '', customHeaders = {}
       safeHeaders[key] = String(v ?? '');
     }
   }
+  const hasHeader = (name) => Object.keys(safeHeaders).some(k => k.toLowerCase() === name.toLowerCase());
+  if (!hasHeader('accept')) {
+    safeHeaders['Accept'] = 'application/json, text/plain, */*';
+  }
+  if (!hasHeader('user-agent')) {
+    safeHeaders['User-Agent'] = 'APIsCloner/1.0 (Cloudflare Workers Studio)';
+  }
   const hasBody = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(verb) && Boolean(String(body || '').trim());
-  if (hasBody && !Object.keys(safeHeaders).some(k => k.toLowerCase() === 'content-type')) {
+  if (hasBody && !hasHeader('content-type')) {
     safeHeaders['Content-Type'] = 'application/json';
   }
 

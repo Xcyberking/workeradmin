@@ -94,6 +94,7 @@ export default function Home() {
 
   // Tester deep-link URL
   const [testerInitialUrl, setTesterInitialUrl] = useState('');
+  const [testerKey, setTesterKey] = useState(0);
 
   // Theme & Menus & Modals
   const [theme, setTheme] = useState('royal');
@@ -389,12 +390,17 @@ export default function Home() {
     }
   };
 
-  const workerUrl = (name) => (subdomain ? `https://${name}.${subdomain}.workers.dev` : '');
+  const cleanSub = (s) => String(s || '').trim().toLowerCase().replace(/^https?:\/\//i, '').replace(/\.workers\.dev\/?$/i, '').replace(/^\*\.?/, '');
+  const workerUrl = (name) => {
+    const sub = cleanSub(subdomain);
+    return sub ? `https://${name}.${sub}.workers.dev` : '';
+  };
 
   const openTesterFor = (name) => {
     const url = workerUrl(name);
     if (!url) return notify('error', 'Configure a workers.dev subdomain first.');
     setTesterInitialUrl(url + '/');
+    setTesterKey(k => k + 1);
     setEditingWorker(null);
     setActiveTab('test');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -731,8 +737,9 @@ export default function Home() {
           ) : activeTab === 'test' ? (
             <ApiTester
               initialBase={testerInitialUrl}
+              initialKey={testerKey}
               workers={workers}
-              subdomain={subdomain}
+              subdomain={cleanSub(subdomain)}
               onCopy={copyText}
               onNotify={notify}
               onFixRoute={isConnected ? handleEnableRoute : undefined}

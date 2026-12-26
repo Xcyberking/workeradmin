@@ -17,8 +17,17 @@ const isCfNotHere = (text) => {
   return s.includes('There is nothing here yet') && (s.includes('workers.cloudflare.com') || s.includes('<title>Page not found</title>'));
 };
 
+const normalizeInputUrl = (raw) => {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^[a-z0-9.-]+\.[a-z]{2,}(\/|\?|$)/i.test(s)) return `https://${s}`;
+  return s;
+};
+
 export default function ApiTester({
   initialBase = '',
+  initialKey = 0,
   workers = [],
   subdomain = '',
   onCopy,
@@ -31,11 +40,7 @@ export default function ApiTester({
   const [method, setMethod] = useState('GET');
   const [reqTab, setReqTab] = useState('params');
   const [resTab, setResTab] = useState('pretty');
-  const [params, setParams] = useState(
-    initialBase && initialBase !== DEFAULT_BASE
-      ? [{ id: 1, key: '', value: '', enabled: true }]
-      : [{ id: 1, key: 'q', value: '', enabled: true }]
-  );
+  const [params, setParams] = useState([{ id: 1, key: '', value: '', enabled: true }]);
   const [headers, setHeaders] = useState([{ id: 1, key: '', value: '', enabled: true }]);
   const [body, setBody] = useState('');
   const [showBase, setShowBase] = useState(false);
@@ -48,14 +53,11 @@ export default function ApiTester({
   useEffect(() => {
     if (initialBase) {
       setBaseUrl(initialBase);
-      // Clear stale empty ?q= when switching to a custom Worker URL
-      if (initialBase !== DEFAULT_BASE) {
-        setParams([{ id: 1, key: '', value: '', enabled: true }]);
-        setNextId(2);
-      }
+      setParams([{ id: 1, key: '', value: '', enabled: true }]);
+      setNextId(2);
       setResult(null);
     }
-  }, [initialBase]);
+  }, [initialBase, initialKey]);
 
   useEffect(() => {
     try {
@@ -65,14 +67,16 @@ export default function ApiTester({
   }, []);
 
   const builtUrl = useMemo(() => {
-    const raw = baseUrl.trim();
+    const raw = normalizeInputUrl(baseUrl);
     if (!raw) return '';
     try {
       const u = new URL(raw);
       params.forEach(p => {
-        if (p.enabled && p.key.trim()) {
-          u.searchParams.set(p.key.trim(), p.value);
-        }
+        const k = p.key.trim();
+        if (!p.enabled || !k) return;
+        // Never overwrite an existing query param from the pasted URL with an empty draft value
+        if (p.value === '' && u.searchParams.has(k)) return;
+        u.searchParams.set(k, p.value);
       });
       return u.toString();
     } catch {
@@ -112,7 +116,7 @@ export default function ApiTester({
 
   const matchedWorker = useMemo(() => {
     try {
-      const host = new URL(baseUrl.trim()).hostname;
+      const host = new URL(normalizeInputUrl(baseUrl)).hostname;
       if (subdomain && host.endsWith(`.${subdomain}.workers.dev`)) {
         return host.slice(0, -(subdomain.length + 13));
       }
@@ -558,6 +562,28 @@ export default function ApiTester({
                   <Icon n="zap" size={12} />Enable Route &amp; Retry
                 </button>
               )}
+            </div>
+          )}
+
+          {!result.error && result.status === 404 && !result.isCfPlaceholder && (
+            <div className="inline-banner warning">
+              <Icon n="warning" size={16} />
+              <span>
+                <b>HTTP 404 Not Found:</b> The endpoint responded with 404. Double-check the URL path, trailing slash, or query parameters (tap <b>Show</b> on the URL above to inspect it).
+              </span>
+              <div className="row-btns">
+                <button type="button" className="btn xs ghost" onClick={() => { setShowBase(true); setShowFinalUrl(true); }}>
+                  <Icon n="eye" size={12} />Reveal URL
+                </button>
+                <button type="button" className="btn xs" onClick={() => runTest()}>
+                  <Icon n="refresh" size={12} />Retry
+                </button>
+                {matchedWorker && onDiagnose && (
+                  <button type="button" className="btn xs ghost" onClick={() => onDiagnose(matchedWorker)}>
+                    <Icon n="shield" size={12} />Diagnose
+                  </button>
+                )}
+              </div>
             </div>
           )}
 

@@ -245,10 +245,19 @@ export async function uploadBundle(token, accountId, workerName, modules, metada
   return nextMetadata;
 }
 
+export function cleanSubdomain(sub) {
+  return String(sub || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//i, '')
+    .replace(/\.workers\.dev\/?$/i, '')
+    .replace(/^\*\.?/, '');
+}
+
 export async function getAccountSubdomainSafe(token, accountId) {
   try {
     const { data } = await cfRequest(token, `/accounts/${encodeURIComponent(accountId)}/workers/subdomain`);
-    const subdomain = data?.result?.subdomain || '';
+    const subdomain = cleanSubdomain(data?.result?.subdomain || '');
     return { ok: true, subdomain };
   } catch (err) {
     return { ok: false, subdomain: '', error: err.message, status: err.status };
