@@ -121,13 +121,11 @@ export function ConfirmModal({ open, title, message, confirmLabel = 'Confirm', d
 export function CloneModal({ sourceName, defaultCategory = 'api', busy = false, onCancel, onConfirm }) {
   const [targetName, setTargetName] = useState(sourceName ? `${sourceName}-copy` : '');
   const [category, setCategory] = useState(defaultCategory);
-  const [copyEnv, setCopyEnv] = useState(true);
 
   useEffect(() => {
     if (sourceName) {
       setTargetName(`${sourceName}-clone`.slice(0, 63));
       setCategory(defaultCategory || 'api');
-      setCopyEnv(true);
     }
   }, [sourceName, defaultCategory]);
 
@@ -169,14 +167,9 @@ export function CloneModal({ sourceName, defaultCategory = 'api', busy = false, 
           <option value="other">Other</option>
         </select>
 
-        <label className="check-row">
-          <input type="checkbox" checked={copyEnv} onChange={e => setCopyEnv(e.target.checked)} />
-          <span>Copy plain-text ENV variables from <code>{sourceName}</code></span>
-        </label>
-
         <div className="info-note">
           <Icon n="info" size={14} />
-          <span>The cloned Worker gets an enabled <code>workers.dev</code> route automatically. Encrypted secrets are never copied — re-add them in Hosting → ENV &amp; Secrets if needed.</span>
+          <span>Duplicates code modules directly and enables the <code>workers.dev</code> route automatically.</span>
         </div>
 
         <div className="modal-actions">
@@ -185,7 +178,7 @@ export function CloneModal({ sourceName, defaultCategory = 'api', busy = false, 
             type="button"
             className="btn"
             disabled={busy || !valid}
-            onClick={() => onConfirm?.(clean, category, copyEnv)}
+            onClick={() => onConfirm?.(clean, category)}
           >
             <Icon n={busy ? 'refresh' : 'copy'} size={15} />
             {busy ? 'Cloning…' : 'Clone & Deploy'}

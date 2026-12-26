@@ -24,7 +24,7 @@ export async function uploadWorkerZip(token, accountId, workerName, zipBase64) {
     await uploadBundle(token, accountId, workerName, modules, {
       ...existing.metadata,
       main_module: mainModule,
-    }, { preserveBindings: true });
+    });
 
     const route = await ensureWorkerRoute(token, accountId, workerName);
     if (!route.enabled) {
@@ -71,7 +71,7 @@ export async function createWorkerProjectFromZip(token, accountId, workerName, z
     await uploadBundle(token, accountId, cleanName, modules, {
       main_module: mainModule,
       compatibility_date: DEFAULT_COMPAT_DATE,
-    }, { preserveBindings: false });
+    });
 
     const route = await ensureWorkerRoute(token, accountId, cleanName);
     if (!route.enabled) {
@@ -129,7 +129,7 @@ export async function saveWorkerFile(token, accountId, workerName, fileName, con
     const target = bundle.modules.find(m => m.name === fileName);
     if (!target) throw new Error('File not found in this Worker bundle.');
     target.content = content;
-    await uploadBundle(token, accountId, workerName, bundle.modules, bundle.metadata, { preserveBindings: true });
+    await uploadBundle(token, accountId, workerName, bundle.modules, bundle.metadata);
     return { success: true, message: `Saved and deployed "${fileName}".` };
   } catch (error) {
     return { success: false, message: error.message };
@@ -147,7 +147,7 @@ export async function addWorkerFile(token, accountId, workerName, fileName, cont
       throw new Error(`A file named "${cleanPath}" already exists.`);
     }
     bundle.modules.push({ name: cleanPath, content, contentType: mimeFor(cleanPath) });
-    await uploadBundle(token, accountId, workerName, bundle.modules, bundle.metadata, { preserveBindings: true });
+    await uploadBundle(token, accountId, workerName, bundle.modules, bundle.metadata);
     return { success: true, message: `Added and deployed "${cleanPath}".` };
   } catch (error) {
     return { success: false, message: error.message };
@@ -163,7 +163,7 @@ export async function deleteWorkerFile(token, accountId, workerName, fileName) {
     }
     const next = bundle.modules.filter(m => m.name !== fileName);
     if (next.length === bundle.modules.length) throw new Error('File not found.');
-    await uploadBundle(token, accountId, workerName, next, bundle.metadata, { preserveBindings: true });
+    await uploadBundle(token, accountId, workerName, next, bundle.metadata);
     return { success: true, message: `Deleted "${fileName}" and redeployed.` };
   } catch (error) {
     return { success: false, message: error.message };

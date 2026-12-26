@@ -26,7 +26,6 @@ export default function ApiTester({
   onFixRoute,
   onDiagnose,
   onOpenCode,
-  onOpenEnv,
 }) {
   const [baseUrl, setBaseUrl] = useState(initialBase || DEFAULT_BASE);
   const [method, setMethod] = useState('GET');
@@ -567,9 +566,7 @@ export default function ApiTester({
               <Icon n="warning" size={16} />
               <span>
                 <b>HTTP {result.status} {result.status === 502 ? 'Bad Gateway' : result.status === 504 ? 'Gateway Timeout' : 'Server Error'}:</b>{' '}
-                {result.status === 502
-                  ? 'Your Worker route IS live, but the Worker’s own upstream fetch()/origin returned 502 or failed. Check the response body below, verify upstream URL/API keys & ENV/Secrets.'
-                  : 'The target Worker or its upstream origin returned a server error. Inspect the response body and Worker logs.'}
+                Your Worker route is live, and the response below came from the target endpoint.
               </span>
               <div className="row-btns">
                 <button type="button" className="btn xs" onClick={() => runTest()}>
@@ -583,11 +580,6 @@ export default function ApiTester({
                 {matchedWorker && onDiagnose && (
                   <button type="button" className="btn xs ghost" onClick={() => onDiagnose(matchedWorker)}>
                     <Icon n="shield" size={12} />Diagnose
-                  </button>
-                )}
-                {matchedWorker && onOpenEnv && (
-                  <button type="button" className="btn xs ghost" onClick={() => onOpenEnv(matchedWorker)}>
-                    <Icon n="key" size={12} />ENV / Secrets
                   </button>
                 )}
                 {matchedWorker && onOpenCode && (

@@ -302,9 +302,9 @@ export default function Home() {
     setLoading(false);
   };
 
-  const handleCloneConfirm = async (targetName, category, copyEnv = true) => {
+  const handleCloneConfirm = async (targetName, category) => {
     setCloning(true);
-    const res = await cloneWorker(token, accountId, cloneSource, targetName, copyEnv);
+    const res = await cloneWorker(token, accountId, cloneSource, targetName);
     if (res.success) {
       setWorkerCategory(targetName, category);
       setCloneSource('');
@@ -738,7 +738,6 @@ export default function Home() {
               onFixRoute={isConnected ? handleEnableRoute : undefined}
               onDiagnose={isConnected ? handleDiagnose : undefined}
               onOpenCode={isConnected ? handleEdit : undefined}
-              onOpenEnv={isConnected ? openHostingFor : undefined}
             />
           ) : activeTab === 'create' ? (
             <div className="split-grid">

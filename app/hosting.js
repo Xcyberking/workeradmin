@@ -532,7 +532,7 @@ export default function HostingPanel({
           <div className="panel-head">
             <div>
               <h3><span className="ico-pill"><Icon n="upload" size={15} /></span>Update Bundle for <code>{worker}</code></h3>
-              <p className="muted-sm">Replaces code modules while keeping your plain ENV variables and secrets intact.</p>
+              <p className="muted-sm">Uploads the ZIP code modules directly to this Worker.</p>
             </div>
           </div>
 
@@ -558,7 +558,7 @@ export default function HostingPanel({
             />
             <span className="dz-icon"><Icon n={updateZip ? 'check' : 'upload'} size={22} /></span>
             <b>{updateZip ? updateZip.name : 'Drop updated .zip bundle or tap to select'}</b>
-            <small>{updateZip ? `${fmtBytes(updateZip.size)} · Ready to replace bundle` : 'Max 9 MB · Preserves existing bindings & secrets'}</small>
+            <small>{updateZip ? `${fmtBytes(updateZip.size)} · Ready to replace bundle` : 'Max 9 MB · Code-only ZIP bundle'}</small>
           </label>
 
           <button type="button" className="btn block" disabled={busy || !updateZip} onClick={deployUpdateZip}>

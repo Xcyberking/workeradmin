@@ -95,8 +95,8 @@ export async function enableWorkerRoute(token, accountId, workerName) {
       url: route.url,
       previewsEnabled: route.previewsEnabled,
       message: route.alreadyEnabled
-        ? `Route for "${cleanName}" is already enabled. Note: new routes can take 30–60s to propagate globally.`
-        : `Route enabled for "${cleanName}"! Allow 15–60s for global edge propagation.`,
+        ? `Route for "${cleanName}" is already enabled.`
+        : `Route enabled for "${cleanName}"! Allow 15–60s for propagation.`,
     };
   } catch (err) {
     return { success: false, message: err.message };
@@ -114,17 +114,14 @@ export async function diagnoseWorker(token, accountId, workerName) {
       detail: acc.subdomain ? `*.${acc.subdomain}.workers.dev` : (acc.error || 'Not configured on this account'),
     });
 
-    let bundleOk = false;
-    let mainModule = '';
     try {
       const bundle = await readWorkerBundle(token, accountId, workerName);
-      bundleOk = bundle.modules.length > 0;
-      mainModule = bundle.metadata?.main_module || bundle.metadata?.body_part || bundle.modules[0]?.name || '';
+      const mainModule = bundle.metadata?.main_module || bundle.modules[0]?.name || '';
       checks.push({
         id: 'bundle',
         label: 'Uploaded Script & Modules',
-        ok: bundleOk,
-        detail: bundleOk ? `${bundle.modules.length} module(s) · entry: ${mainModule}` : 'No modules found in script',
+        ok: bundle.modules.length > 0,
+        detail: bundle.modules.length > 0 ? `${bundle.modules.length} module(s) · entry: ${mainModule}` : 'No modules found in script',
       });
     } catch (err) {
       checks.push({ id: 'bundle', label: 'Uploaded Script & Modules', ok: false, detail: err.message });
@@ -136,47 +133,12 @@ export async function diagnoseWorker(token, accountId, workerName) {
       label: 'Worker Route (workers.dev)',
       ok: Boolean(route.ok && route.enabled),
       detail: route.ok
-        ? (route.enabled ? `Enabled${route.previewsEnabled ? ' (previews on)' : ''}` : 'Disabled — causes "There is nothing here yet" 404!')
+        ? (route.enabled ? 'Enabled' : 'Disabled — causes "There is nothing here yet" 404!')
         : `Unknown (${route.error || 'permission needed'})`,
     });
 
-    try {
-      const { data } = await cfRequest(token, `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(workerName)}/deployments`);
-      const list = Array.isArray(data?.result) ? data.result : (Array.isArray(data?.result?.deployments) ? data.result.deployments : []);
-      const latest = list[0];
-      const pct = latest?.versions?.[0]?.percentage;
-      checks.push({
-        id: 'deployment',
-        label: 'Active Deployment',
-        ok: list.length > 0,
-        detail: list.length > 0
-          ? `${list.length} deployment(s) · latest ${pct ?? 100}% traffic`
-          : 'No deployment record found (redeploy script)',
-      });
-    } catch (err) {
-      checks.push({ id: 'deployment', label: 'Active Deployment', ok: true, detail: `Skipped (${err.message})` });
-    }
-
-    let url = acc.subdomain ? `https://${workerName}.${acc.subdomain}.workers.dev/` : '';
+    const url = acc.subdomain ? `https://${workerName}.${acc.subdomain}.workers.dev/` : '';
     let isCfPlaceholder = false;
-    let bindingsInfo = { plain: 0, secrets: 0, other: 0 };
-    try {
-      const [{ data: settingsData }, { data: secretsData }] = await Promise.all([
-        cfRequest(token, `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(workerName)}/settings`),
-        cfRequest(token, `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(workerName)}/secrets`).catch(() => ({ data: { result: [] } })),
-      ]);
-      const allBindings = settingsData?.result?.settings?.bindings || settingsData?.result?.bindings || [];
-      bindingsInfo.plain = allBindings.filter(b => b.type === 'plain_text').length;
-      bindingsInfo.other = allBindings.filter(b => b.type !== 'plain_text' && b.type !== 'secret_text').length;
-      bindingsInfo.secrets = Array.isArray(secretsData?.result) ? secretsData.result.length : 0;
-      checks.push({
-        id: 'bindings',
-        label: 'ENV Variables & Secrets',
-        ok: true,
-        detail: `${bindingsInfo.plain} ENV · ${bindingsInfo.secrets} secret(s) · ${bindingsInfo.other} other binding(s)`,
-      });
-    } catch {}
-
     if (url) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 12000);
@@ -184,17 +146,14 @@ export async function diagnoseWorker(token, accountId, workerName) {
         const res = await fetch(`${url}?__probe=${Date.now()}`, { method: 'GET', cache: 'no-store', signal: controller.signal });
         const text = await res.text();
         isCfPlaceholder = isCloudflareNotHerePage(text);
-        const snippet = text.replace(/\s+/g, ' ').trim().slice(0, 180);
-        const isBadGateway = [502, 503, 504].includes(res.status);
+        const snippet = text.replace(/\s+/g, ' ').trim().slice(0, 200);
         checks.push({
           id: 'live',
           label: 'Live Edge Response',
           ok: !isCfPlaceholder && res.status < 500,
           detail: isCfPlaceholder
             ? 'HTTP 404 — Cloudflare returned "There is nothing here yet" placeholder'
-            : isBadGateway
-              ? `HTTP ${res.status} Bad Gateway — Worker ran, but its upstream fetch/origin failed or returned ${res.status}. ${snippet ? `Body: ${snippet}` : ''}`
-              : `HTTP ${res.status} ${res.statusText || ''} (${text.length} bytes)${snippet && res.status >= 400 ? ` · ${snippet}` : ''}`,
+            : `HTTP ${res.status} ${res.statusText || ''} (${text.length} bytes)${snippet && res.status >= 400 ? ` · ${snippet}` : ''}`,
         });
       } catch (err) {
         checks.push({ id: 'live', label: 'Live Edge Response', ok: false, detail: err.name === 'AbortError' ? 'Timed out (12s)' : err.message });
@@ -222,38 +181,14 @@ export async function createWorker(token, accountId, name) {
       return { success: false, message: 'Worker name must start/end with a letter or number and use lowercase letters, numbers, and hyphens (max 63 chars).' };
     }
 
-    const starterCode = `export default {
-  async fetch(request, env, ctx) {
-    const url = new URL(request.url);
-    return new Response(
-      JSON.stringify({
-        ok: true,
-        worker: "${cleanName}",
-        method: request.method,
-        path: url.pathname,
-        timestamp: new Date().toISOString(),
-      }, null, 2),
-      {
-        status: 200,
-        headers: {
-          "content-type": "application/json; charset=utf-8",
-          "access-control-allow-origin": "*",
-          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-          "access-control-allow-headers": "*",
-        },
-      }
-    );
-  },
-};
-`;
+    const helloCode = `export default { async fetch(request) { return new Response("Hello from ${cleanName}!"); } };`;
 
     await uploadBundle(
       token,
       accountId,
       cleanName,
-      [{ name: 'worker.js', content: starterCode, contentType: 'application/javascript+module' }],
-      { main_module: 'worker.js', compatibility_date: DEFAULT_COMPAT_DATE },
-      { preserveBindings: false }
+      [{ name: 'worker.js', content: helloCode, contentType: 'application/javascript+module' }],
+      { main_module: 'worker.js', compatibility_date: DEFAULT_COMPAT_DATE }
     );
 
     const route = await ensureWorkerRoute(token, accountId, cleanName);
@@ -263,7 +198,7 @@ export async function createWorker(token, accountId, name) {
         warning: true,
         routeEnabled: false,
         url: route.url,
-        message: `Worker "${cleanName}" created, BUT route is NOT live yet: ${route.error}`,
+        message: `Worker "${cleanName}" created, BUT route is NOT enabled: ${route.error}`,
       };
     }
 
@@ -271,14 +206,14 @@ export async function createWorker(token, accountId, name) {
       success: true,
       routeEnabled: true,
       url: route.url,
-      message: `Worker "${cleanName}" created & workers.dev route enabled! (First visit may take 15–60s to propagate.)`,
+      message: `Worker "${cleanName}" created & route enabled!`,
     };
   } catch (err) {
     return { success: false, message: err.message };
   }
 }
 
-export async function cloneWorker(token, accountId, sourceName, targetName, copyEnv = true) {
+export async function cloneWorker(token, accountId, sourceName, targetName) {
   try {
     const cleanTarget = String(targetName || '').trim().toLowerCase();
     if (!isValidWorkerName(cleanTarget)) {
@@ -298,53 +233,19 @@ export async function cloneWorker(token, accountId, sourceName, targetName, copy
       return { success: false, message: 'Source Worker returned no modules to clone.' };
     }
 
-    await uploadBundle(token, accountId, cleanTarget, bundle.modules, bundle.metadata, {
-      preserveBindings: false,
+    await uploadBundle(token, accountId, cleanTarget, bundle.modules, {
+      main_module: bundle.metadata?.main_module || bundle.modules[0].name,
+      compatibility_date: DEFAULT_COMPAT_DATE,
     });
 
-    // Copy plain-text ENV variables & detect uncopyable secrets/bindings (prevents 502/500 on clone)
-    let copiedEnvCount = 0;
-    let secretNames = [];
-    let otherBindingNames = [];
-    try {
-      const [{ data: settingsData }, { data: secretsData }] = await Promise.all([
-        cfRequest(token, `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(sourceName)}/settings`),
-        cfRequest(token, `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(sourceName)}/secrets`).catch(() => ({ data: { result: [] } })),
-      ]);
-      const sourceBindings = settingsData?.result?.settings?.bindings || settingsData?.result?.bindings || [];
-      const plainVars = sourceBindings
-        .filter(b => b.type === 'plain_text' && b.name)
-        .map(b => ({ type: 'plain_text', name: b.name, text: b.text || '' }));
-      otherBindingNames = sourceBindings
-        .filter(b => b.type !== 'plain_text' && b.type !== 'secret_text' && b.name)
-        .map(b => `${b.name} (${b.type})`);
-      secretNames = Array.isArray(secretsData?.result) ? secretsData.result.map(s => s.name).filter(Boolean) : [];
-
-      if (copyEnv && plainVars.length > 0) {
-        const form = new FormData();
-        form.append('settings', new Blob([JSON.stringify({ bindings: plainVars })], { type: 'application/json' }), 'settings.json');
-        await cfRequest(token, `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(cleanTarget)}/settings`, {
-          method: 'PATCH',
-          body: form,
-        });
-        copiedEnvCount = plainVars.length;
-      }
-    } catch {}
-
     const route = await ensureWorkerRoute(token, accountId, cleanTarget);
-    const warnings = [];
-    if (!route.enabled) warnings.push(`Route off: ${route.error}`);
-    if (secretNames.length) warnings.push(`Add secrets manually (not copied): ${secretNames.join(', ')}`);
-    if (otherBindingNames.length) warnings.push(`Re-attach bindings: ${otherBindingNames.join(', ')}`);
-
-    const summary = `Cloned "${sourceName}" → "${cleanTarget}" (${bundle.modules.length} module${bundle.modules.length === 1 ? '' : 's'}${copiedEnvCount ? `, ${copiedEnvCount} ENV copied` : ''})`;
-    if (warnings.length) {
+    if (!route.enabled) {
       return {
         success: true,
         warning: true,
-        routeEnabled: route.enabled,
+        routeEnabled: false,
         url: route.url,
-        message: `${summary}. Note: ${warnings.join(' · ')}`,
+        message: `Cloned "${sourceName}" → "${cleanTarget}", BUT route could not be enabled: ${route.error}`,
       };
     }
 
@@ -352,7 +253,7 @@ export async function cloneWorker(token, accountId, sourceName, targetName, copy
       success: true,
       routeEnabled: true,
       url: route.url,
-      message: `${summary} & route enabled!`,
+      message: `Cloned "${sourceName}" → "${cleanTarget}" (${bundle.modules.length} module${bundle.modules.length === 1 ? '' : 's'}) & route enabled!`,
     };
   } catch (err) {
     return { success: false, message: err.message };
@@ -362,7 +263,7 @@ export async function cloneWorker(token, accountId, sourceName, targetName, copy
 export async function getWorkerCode(token, accountId, workerName) {
   try {
     const bundle = await readWorkerBundle(token, accountId, workerName);
-    const mainName = bundle.metadata?.main_module || bundle.metadata?.body_part || bundle.modules[0]?.name || 'worker.js';
+    const mainName = bundle.metadata?.main_module || bundle.modules[0]?.name || 'worker.js';
     const mainFile = bundle.modules.find(m => m.name === mainName) || bundle.modules[0];
     if (!mainFile) throw new Error('No code module found for this Worker.');
     const content = Buffer.isBuffer(mainFile.content) ? mainFile.content.toString('utf8') : String(mainFile.content || '');
@@ -379,34 +280,24 @@ export async function getWorkerCode(token, accountId, workerName) {
 
 export async function deployWorker(token, accountId, workerName, code, targetModule) {
   try {
-    let existing;
+    const mainName = targetModule || 'worker.js';
+    let modules = [{ name: mainName, content: code, contentType: 'application/javascript+module' }];
+
+    // Only keep sibling code modules if this is a multi-module Worker
     try {
-      existing = await readWorkerBundle(token, accountId, workerName);
-    } catch (err) {
-      if (err.status === 404) {
-        existing = {
-          modules: [],
-          metadata: { main_module: targetModule || 'worker.js', compatibility_date: DEFAULT_COMPAT_DATE },
-        };
-      } else {
-        throw new Error(`Could not read existing Worker bundle before deploy: ${err.message}`);
+      const existing = await readWorkerBundle(token, accountId, workerName);
+      if (existing.modules.length > 1) {
+        const idx = existing.modules.findIndex(m => m.name === mainName);
+        modules = [...existing.modules];
+        if (idx >= 0) modules[idx] = { ...modules[idx], content: code };
+        else modules.push({ name: mainName, content: code, contentType: 'application/javascript+module' });
       }
-    }
+    } catch {}
 
-    const mainName = targetModule || existing.metadata?.main_module || existing.metadata?.body_part || existing.modules[0]?.name || 'worker.js';
-    let nextModules = [...existing.modules];
-    const idx = nextModules.findIndex(m => m.name === mainName);
-    if (idx >= 0) {
-      nextModules[idx] = { ...nextModules[idx], content: code };
-    } else {
-      nextModules = [{ name: mainName, content: code, contentType: 'application/javascript+module' }];
-    }
-
-    await uploadBundle(token, accountId, workerName, nextModules, {
-      ...existing.metadata,
-      main_module: existing.metadata?.body_part && !existing.metadata?.main_module ? undefined : mainName,
-      body_part: existing.metadata?.body_part && !existing.metadata?.main_module ? mainName : undefined,
-    }, { preserveBindings: existing.modules.length > 0 });
+    await uploadBundle(token, accountId, workerName, modules, {
+      main_module: mainName,
+      compatibility_date: DEFAULT_COMPAT_DATE,
+    });
 
     const route = await ensureWorkerRoute(token, accountId, workerName);
     if (!route.enabled) {
@@ -415,7 +306,7 @@ export async function deployWorker(token, accountId, workerName, code, targetMod
         warning: true,
         routeEnabled: false,
         url: route.url,
-        message: `Deployed "${workerName}" (${mainName}), BUT workers.dev route is off: ${route.error}`,
+        message: `Deployed "${workerName}", BUT route is disabled: ${route.error}`,
       };
     }
 
@@ -423,7 +314,7 @@ export async function deployWorker(token, accountId, workerName, code, targetMod
       success: true,
       routeEnabled: true,
       url: route.url,
-      message: `Deployed "${workerName}" (${mainName}) with bindings preserved & route live.`,
+      message: `Deployed "${workerName}" successfully!`,
     };
   } catch (err) {
     return { success: false, message: err.message };

@@ -1,9 +1,8 @@
 import JSZip from 'jszip';
 
 export const CF_API = 'https://api.cloudflare.com/client/v4';
-export const DEFAULT_COMPAT_DATE = '2025-01-01';
+export const DEFAULT_COMPAT_DATE = '2024-01-01';
 
-export const TEXT_EXT_RE = /\.(m?js|cjs|json|html|css|txt|svg|xml|toml|md)$/i;
 export const MODULE_EXT_RE = /\.(m?js|cjs|json|html|css|txt|wasm|bin)$/i;
 export const JS_EXT_RE = /\.(m?js|cjs)$/i;
 export const BINARY_EXT_RE = /\.(wasm|bin)$/i;
@@ -12,30 +11,12 @@ export function isValidWorkerName(name) {
   return /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(String(name || '').trim());
 }
 
-export function normalizeWorkerName(name) {
-  return String(name || '')
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9-]/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 63);
-}
-
 export function isCloudflareNotHerePage(body) {
   const s = String(body || '');
   return (
     s.includes('There is nothing here yet') &&
     (s.includes('workers.cloudflare.com') || s.includes('<title>Page not found</title>'))
   );
-}
-
-export function isServiceWorkerSyntax(code, contentType = '') {
-  const ct = String(contentType || '').toLowerCase();
-  if (ct.includes('javascript+module')) return false;
-  const src = String(code || '');
-  if (/\bexport\s+(default|{)/.test(src)) return false;
-  return /\baddEventListener\s*\(\s*['"]fetch['"]/.test(src);
 }
 
 export function mimeFor(name) {
@@ -205,59 +186,31 @@ export async function readWorkerBundle(token, accountId, workerName) {
 
   if (!modules.length && buffer.length) {
     const text = buffer.toString('utf8');
-    const filename = metadata.main_module || metadata.body_part || 'worker.js';
-    const isSW = isServiceWorkerSyntax(text, contentType);
+    const filename = metadata.main_module || 'worker.js';
     modules = [{
       name: filename,
       content: text,
-      contentType: isSW ? 'application/javascript' : (contentType.split(';')[0] || mimeFor(filename)),
+      contentType: mimeFor(filename),
       size: buffer.length,
       isBinary: false,
     }];
-    if (isSW) metadata.body_part = filename;
   }
 
   return { modules, metadata };
 }
 
-export async function getExistingBindingTypes(token, accountId, workerName) {
-  try {
-    const { data } = await cfRequest(
-      token,
-      `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(workerName)}/settings`
-    );
-    const bindings = data?.result?.settings?.bindings || data?.result?.bindings || [];
-    const types = [...new Set(bindings.map(b => b?.type).filter(t => t && t !== 'inherit'))];
-    return types.length ? types : ['plain_text', 'secret_text'];
-  } catch {
-    return ['plain_text', 'secret_text'];
-  }
-}
-
-export async function uploadBundle(token, accountId, workerName, modules, metadata = {}, options = {}) {
-  const mainModule = metadata.main_module || metadata.body_part || modules.find(m => JS_EXT_RE.test(m.name))?.name || modules[0]?.name;
+/**
+ * Clean, code-only Worker upload (no keep_bindings / no /settings calls).
+ */
+export async function uploadBundle(token, accountId, workerName, modules, metadata = {}) {
+  const mainModule = metadata.main_module || modules.find(m => JS_EXT_RE.test(m.name))?.name || modules[0]?.name;
   if (!mainModule || !modules.some(m => m.name === mainModule)) {
     throw new Error('Main entry module is missing from the Worker bundle.');
   }
 
-  const mainObj = modules.find(m => m.name === mainModule);
-  const mainCode = Buffer.isBuffer(mainObj?.content) ? mainObj.content.toString('utf8') : String(mainObj?.content || '');
-  const useServiceWorker = Boolean(
-    modules.length === 1 && (metadata.body_part && !metadata.main_module || isServiceWorkerSyntax(mainCode, mainObj?.contentType))
-  );
-
-  let keepBindings;
-  if (options.preserveBindings !== false) {
-    keepBindings = await getExistingBindingTypes(token, accountId, workerName);
-  }
-
   const nextMetadata = {
-    ...(useServiceWorker ? { body_part: mainModule } : { main_module: mainModule }),
+    main_module: mainModule,
     compatibility_date: metadata.compatibility_date || DEFAULT_COMPAT_DATE,
-    ...(Array.isArray(metadata.compatibility_flags) && metadata.compatibility_flags.length
-      ? { compatibility_flags: metadata.compatibility_flags }
-      : {}),
-    ...(keepBindings?.length ? { keep_bindings: keepBindings } : {}),
   };
 
   const form = new FormData();
@@ -273,12 +226,9 @@ export async function uploadBundle(token, accountId, workerName, modules, metada
       : file.content instanceof Uint8Array
         ? file.content
         : String(file.content ?? '');
-    const isJs = JS_EXT_RE.test(file.name);
-    const fileMime = useServiceWorker && file.name === mainModule
-      ? 'application/javascript'
-      : isJs
-        ? 'application/javascript+module'
-        : mimeFor(file.name);
+    const fileMime = JS_EXT_RE.test(file.name)
+      ? 'application/javascript+module'
+      : mimeFor(file.name);
     form.append(
       file.name,
       new Blob([payload], { type: fileMime }),
@@ -328,10 +278,6 @@ export async function getWorkerRouteStatus(token, accountId, workerName) {
   }
 }
 
-/**
- * Ensures the Worker's *.workers.dev route is enabled on Cloudflare.
- * Never swallows errors silently — reports exact actionable diagnostics.
- */
 export async function ensureWorkerRoute(token, accountId, workerName) {
   const acc = await getAccountSubdomainSafe(token, accountId);
   if (!acc.subdomain) {
@@ -341,14 +287,13 @@ export async function ensureWorkerRoute(token, accountId, workerName) {
       url: '',
       error: acc.error
         ? `Could not read account workers.dev subdomain: ${acc.error}`
-        : 'Account workers.dev subdomain is not set. Configure one in Create → Subdomain Manager (or open Workers & Pages once in Cloudflare Dashboard).',
+        : 'Account workers.dev subdomain is not set. Configure one in Create → Subdomain Manager.',
     };
   }
 
   const url = `https://${workerName}.${acc.subdomain}.workers.dev`;
   const endpoint = `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(workerName)}/subdomain`;
 
-  // Already enabled?
   const current = await getWorkerRouteStatus(token, accountId, workerName);
   if (current.ok && current.enabled) {
     return {
@@ -360,11 +305,9 @@ export async function ensureWorkerRoute(token, accountId, workerName) {
     };
   }
 
-  // Try POST with enabled + previews_enabled, then fallback payloads / PUT
   const attempts = [
-    { method: 'POST', body: { enabled: true, previews_enabled: true } },
     { method: 'POST', body: { enabled: true } },
-    { method: 'PUT', body: { enabled: true, previews_enabled: true } },
+    { method: 'POST', body: { enabled: true, previews_enabled: true } },
     { method: 'PUT', body: { enabled: true } },
   ];
 
@@ -386,29 +329,17 @@ export async function ensureWorkerRoute(token, accountId, workerName) {
       }
     } catch (err) {
       lastError = err.message;
-      // Auth/permission errors won't be solved by retrying different bodies
       if (err.status === 401 || err.status === 403 || String(err.message).includes('10000')) {
         break;
       }
     }
   }
 
-  // Final verification read in case Cloudflare enabled it despite weird response
-  const verify = await getWorkerRouteStatus(token, accountId, workerName);
-  if (verify.ok && verify.enabled) {
-    return {
-      enabled: true,
-      previewsEnabled: verify.previewsEnabled,
-      accountSubdomain: acc.subdomain,
-      url,
-    };
-  }
-
   return {
     enabled: false,
     accountSubdomain: acc.subdomain,
     url,
-    error: `Failed to enable workers.dev route: ${lastError}. Check that your API Token has "Workers Scripts: Edit" permission and your account subdomain is active.`,
+    error: `Failed to enable workers.dev route: ${lastError}.`,
   };
 }
 
@@ -457,7 +388,7 @@ export async function extractModulesFromZip(zipBase64) {
 
   const jsModules = modules.filter(m => JS_EXT_RE.test(m.name));
   if (!jsModules.length) {
-    throw new Error('No JavaScript entry modules (.js/.mjs/.cjs) found in ZIP. Compile TypeScript projects before uploading.');
+    throw new Error('No JavaScript entry modules (.js/.mjs/.cjs) found in ZIP.');
   }
 
   const preferred = [
@@ -471,7 +402,6 @@ export async function extractModulesFromZip(zipBase64) {
     'dist/worker.js',
   ].filter(Boolean);
 
-  // Never accidentally pick package.json / CSS / HTML as main_module
   const mainModule = preferred.find(p => jsModules.some(m => m.name === p)) || jsModules[0].name;
 
   return { modules, mainModule, totalZipFiles: files.length };
